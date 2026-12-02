@@ -729,7 +729,9 @@ mark.find-hit.active {
   .no-print,
   .params,
   .tv-bar,
-  .tv-broken {
+  .tv-broken,
+  /* служебная строка «строк: N · запрос: N мс · шаблон vN» на бумаге не нужна (ADR-198) */
+  .meta {
     display: none !important;
   }
   .page {

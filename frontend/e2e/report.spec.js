@@ -893,7 +893,9 @@ test('печатный вид: таблица сразу под заголовк
       gap: Math.round(first.top - h1.bottom),
       spans: spans.length,
       maxSpan: Math.max(...spans.map((td) => td.rowSpan)),
-      chevrons: layer.querySelectorAll('.chev').length
+      chevrons: layer.querySelectorAll('.chev').length,
+      // служебная строка со счётчиком строк и версией шаблона на бумаге не нужна (ADR-198)
+      metaDisplay: getComputedStyle(document.querySelector('.meta')).display
     }
   })
 
@@ -907,6 +909,7 @@ test('печатный вид: таблица сразу под заголовк
   expect(doc.spans).toBeGreaterThan(10) // объединения сохранены
   expect(doc.maxSpan).toBeLessThan(40) // и обрезаны по границе страницы
   expect(doc.chevrons).toBe(0) // «▾» на бумаге не нужен
+  expect(doc.metaDisplay).toBe('none') // «строк: N · запрос: N мс · шаблон vN» — только на экране
 
   const pdf = await page.pdf({ format: 'A4', landscape: true })
   expect(pdf.length).toBeGreaterThan(10000)
