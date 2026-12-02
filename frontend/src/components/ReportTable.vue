@@ -5,7 +5,7 @@
         <colgroup>
           <col v-for="(c, ci) in columns" :key="c.field || ci" :style="colWidth(ci)" />
         </colgroup>
-        <thead>
+        <thead ref="theadEl">
           <tr v-for="(row, ri) in headerRows" :key="ri">
             <th
               v-for="(cell, ci) in row"
@@ -26,6 +26,7 @@
           <tr
             v-for="(row, i) in windowRows"
             :key="rowKey(row, i)"
+            :data-row="start + i"
             :class="[row.kind, { stripe: isStripe(start + i, row) }]"
           >
             <template v-for="(cell, ci) in cellsAt(start + i)" :key="cell.key">
@@ -253,7 +254,12 @@ onMounted(() => {
   if (typeof ResizeObserver !== 'undefined') {
     widthObserver = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect?.width
-      if (width) containerWidth.value = width
+      if (width && Math.abs(width - containerWidth.value) > 1) {
+        // ширина изменилась — перенос в ячейках мог измениться, прежние замеры не годятся
+        measuredRows.value = new Map()
+        rowFactors.value = { detail: 1, subtotal: 1, grandtotal: 1 }
+        containerWidth.value = width
+      }
     })
     widthObserver.observe(scroller.value)
   }
@@ -323,11 +329,23 @@ const headerRows = computed(() => {
 
 // Виртуализация по высотам зон (ADR-23): одна строка может быть выше другой,
 // поэтому смещения считаются префиксными суммами, а не умножением на константу.
+// Фактические высоты строк: ячейка с переносом текста (заголовок-абзац в ADR-187,
+// подпись итога в ADR-189) выше номинальной. Без замера виртуализация считает окно
+// по 26 px и «съедает» разницу — появляется полоса прокрутки там, где всё помещается (ADR-197).
+const measuredRows = ref(new Map())
+// Множитель высоты по виду строки: если перенос текста встречается у видимых строк,
+// он есть и у невидимых. Без множителя суммарная высота «росла» при прокрутке,
+// и до последней строки нельзя было доскроллить (ADR-197).
+const rowFactors = ref({ detail: 1, subtotal: 1, grandtotal: 1 })
 const offsets = computed(() => {
   const rows = props.rows
   const off = new Float64Array(rows.length + 1)
+  const m = measuredRows.value
+  const f = rowFactors.value
   for (let i = 0; i < rows.length; i++) {
-    off[i + 1] = off[i] + rowHeightFor(layout.value, rows[i].kind)
+    const nominal = rowHeightFor(layout.value, rows[i].kind)
+    const real = m.get(i)
+    off[i + 1] = off[i] + (real || nominal * (f[rows[i].kind] || 1))
   }
   return off
 })
@@ -345,7 +363,13 @@ watch([() => props.rows.length, totalHeight], async () => {
 
 // Заголовок перекрывает строки только когда прокрутка началась: при scrollTop = 0
 // первые строки (например, «Итого» свёрнутой группы) видны полностью.
-const headerHeight = computed(() => headerRows.value.length * layout.value.headerHeight)
+// Высота шапки: номинальная, пока не измерена фактическая. Заголовок в две строки выше
+// номинала — тогда контейнер должен быть выше, иначе скролл «не уходит» (ADR-197).
+const theadEl = ref(null)
+const measuredHeader = ref(0)
+const headerHeight = computed(
+  () => measuredHeader.value || headerRows.value.length * layout.value.headerHeight
+)
 
 function lowerBound(arr, value) {
   let lo = 0
@@ -362,6 +386,59 @@ function lowerBound(arr, value) {
 // шапка липкая и «съедает» столько же, сколько занимает в потоке. Прибавка её высоты
 // здесь давала сдвиг на строку вниз: подпись группы уезжала, а строка под ней оставалась
 // с пустой групповой колонкой.
+// Замер фактических высот (ADR-197): шапка и строки с переносом текста выше номинала.
+// Меряем только отрендеренное окно — этого достаточно, потому что offsets уточняются
+// по мере прокрутки, а суммарная высота сразу становится правильной.
+const measureRendered = () => {
+  const head = theadEl.value
+  if (head) {
+    const h = Math.round(head.getBoundingClientRect().height)
+    if (h > 0 && Math.abs(h - measuredHeader.value) > 0.5) measuredHeader.value = h
+  }
+  const table = scroller.value?.querySelector('.rt-table')
+  if (!table) return
+  const next = new Map(measuredRows.value)
+  let changed = false
+  for (const tr of table.querySelectorAll('tbody tr[data-row]')) {
+    const idx = Number(tr.dataset.row)
+    if (!Number.isFinite(idx)) continue
+    // spacer не имеет data-row, но высоту строки берём по content-box
+    const h = Math.round(tr.getBoundingClientRect().height)
+    if (h > 0 && Math.abs((next.get(idx) || 0) - h) > 0.5) {
+      next.set(idx, h)
+      changed = true
+    }
+  }
+  if (changed) measuredRows.value = next
+
+  // множитель по виду строки: первая же увиденная строка с переносом задаёт его всем
+  const factors = { ...rowFactors.value }
+  let factorsChanged = false
+  for (const [idx, h] of next) {
+    const row = props.rows[idx]
+    if (!row) continue
+    const nominal = rowHeightFor(layout.value, row.kind)
+    if (!nominal) continue
+    const factor = h / nominal
+    if (factor > factors[row.kind] + 0.01) {
+      factors[row.kind] = factor
+      factorsChanged = true
+    }
+  }
+  if (factorsChanged) {
+    // сохраняем позицию: пересчёт высот не должен «уводить» таблицу от читателя
+    const anchorRow = lowerBound(offsets.value, scrollTop.value)
+    const anchorOffset = scrollTop.value - (offsets.value[anchorRow] || 0)
+    rowFactors.value = factors
+    nextTick(() => {
+      if (!scroller.value) return
+      const off = offsets.value[anchorRow] || 0
+      scroller.value.scrollTop = Math.max(0, off + anchorOffset)
+      scrollTop.value = scroller.value.scrollTop
+    })
+  }
+}
+
 // Активация совпадения: прокрутка к строке, даже если она далеко за окном (ADR-144)
 watch(
   () => props.searchRow,
@@ -410,6 +487,18 @@ const bottomPad = computed(() =>
 const firstVisible = computed(() => lowerBound(offsets.value, scrollTop.value))
 
 const windowRows = computed(() => props.rows.slice(start.value, end.value))
+
+// После любого изменения содержимого меряем заново: ширина, шрифт, тема и перенос
+// меняют высоту строк, а значит и общую высоту таблицы.
+watch(
+  [windowRows, () => props.columns, () => props.height, containerWidth],
+  async () => {
+    await nextTick()
+    measureRendered()
+  },
+  { immediate: true }
+)
+
 
 // Ширины колонок считаются ПО МОДЕЛИ, а не по попавшим в окно строкам (ADR-64).
 // При table-layout: auto ширину задаёт видимый набор строк: пока в окне детальные строки,

@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "id": "long-header",
+  "title": "Длинные заголовки",
+  "description": "Заголовки колонок не помещаются по ширине и переносятся в несколько строк. Высота блока задана с запасом: полосы прокрутки быть не должно.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": {
+        "kind": "date"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT r.name AS region, coalesce(s.category,'Без категории') AS category, count(*) AS orders, sum(s.amount) AS amount, sum(s.profit) AS profit FROM reports_examples.sales s JOIN reports_examples.regions r ON r.id = s.region_id WHERE s.order_date >= :from::date AND s.order_date <= :to::date GROUP BY 1,2 ORDER BY 1,2 LIMIT 8"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "span": 12,
+      "text": "Заголовки нарочно длинные, ширины колонок маленькие: текст переносится на 2–3 строки. Высота блока задана с запасом (860 px). Ожидание: таблица целиком помещается, полосы прокрутки нет."
+    },
+    {
+      "type": "table",
+      "title": "Продажи (длинные заголовки)",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 860,
+      "columns": [
+        {
+          "field": "region",
+          "title": "Регион",
+          "width": 110
+        },
+        {
+          "field": "category",
+          "title": "Категория товара в справочнике",
+          "width": 130
+        },
+        {
+          "field": "orders",
+          "title": "Количество заказов за период, шт.",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 120
+        },
+        {
+          "field": "amount",
+          "title": "Сумма продаж с учётом возвратов, руб.",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 130
+        },
+        {
+          "field": "profit",
+          "title": "Прибыль после вычета всех расходов, руб.",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 130
+        }
+      ]
+    }
+  ],
+  "folder": "Оформление",
+  "tags": [
+    "таблица",
+    "заголовки",
+    "баг"
+  ]
+}

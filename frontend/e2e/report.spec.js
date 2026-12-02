@@ -4392,3 +4392,59 @@ test('calendar heatmap: календарь на диапазон данных (A
   expect(info.firstDay).toBe('Пн') // подписи по-русски, понедельник первый
   expect(info.months).toBe('Янв')
 })
+
+test('длинный заголовок не рождает лишнюю полосу прокрутки (ADR-197)', async ({ page }) => {
+  await page.goto('/reports/report.html?report=long-header')
+  await page.waitForSelector('.rt-table tbody tr', { timeout: 30000 })
+  await page.waitForTimeout(1500)
+
+  const info = await page.evaluate(() => {
+    const rt = document.querySelector('.rt')
+    const table = rt.querySelector('.rt-table')
+    const thead = rt.querySelector('.rt-table thead')
+    return {
+      client: rt.clientHeight,
+      scroll: rt.scrollHeight,
+      tableH: Math.round(table.getBoundingClientRect().height),
+      theadH: Math.round(thead.getBoundingClientRect().height)
+    }
+  })
+  console.log('шапка:', JSON.stringify(info))
+
+  // заголовок переносится: фактическая шапка выше номинальных 26 px
+  expect(info.theadH).toBeGreaterThan(30)
+  // контейнер учитывает реальную высоту: содержимое помещается целиком
+  expect(info.tableH).toBe(info.scroll)
+  expect(info.scroll).toBeLessThanOrEqual(info.client + 1)
+})
+
+test('перенос в строках итогов не «уводит» таблицу при прокрутке (ADR-197)', async ({ page }) => {
+  await page.goto('/reports/report.html?report=totals-custom')
+  await page.waitForSelector('.rt-table tbody tr', { timeout: 30000 })
+  await page.waitForTimeout(1500)
+
+  const before = await page.evaluate(() => {
+    const rt = document.querySelector('.rt')
+    return { table: Math.round(rt.querySelector('.rt-table').getBoundingClientRect().height) }
+  })
+  await page.evaluate(() => {
+    const rt = document.querySelector('.rt')
+    rt.scrollTop = rt.scrollHeight
+  })
+  await page.waitForTimeout(900)
+  const after = await page.evaluate(() => {
+    const rt = document.querySelector('.rt')
+    const grand = [...rt.querySelectorAll('tbody tr')].find((r) => r.className.includes('grandtotal'))
+    const box = grand?.getBoundingClientRect()
+    const rtb = rt.getBoundingClientRect()
+    return {
+      table: Math.round(rt.querySelector('.rt-table').getBoundingClientRect().height),
+      grandVisible: !!grand && box.top >= rtb.top - 1 && box.bottom <= rtb.bottom + 1
+    }
+  })
+  console.log('высоты:', JSON.stringify({ before, after }))
+
+  // высота не «растёт» на ходу, итоговая строка доскролливается целиком
+  expect(Math.abs(after.table - before.table)).toBeLessThanOrEqual(3)
+  expect(after.grandVisible).toBe(true)
+})
