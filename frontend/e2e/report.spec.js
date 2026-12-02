@@ -4339,3 +4339,56 @@ test('скрытая колонка группировки (ADR-191)', async ({ 
   expect(info.sub[0]).toBe('Итого по категории: Аксессуары')
   expect(Number(info.sub[1].replace(/\s/g, ''))).toBeGreaterThan(0)
 })
+
+test('heatmap on Cartesian: матрица и visualMap (ADR-196)', async ({ page }) => {
+  await page.goto('/reports/report.html?report=heatmap-sales')
+  await page.waitForSelector('.chart-box canvas', { timeout: 30000 })
+  await page.waitForTimeout(2000)
+
+  const info = await page.evaluate(() => {
+    const chart = window.__charts?.find((c) => c.block?.chartType === 'heatmap')
+    const o = chart?.instance.getOption()
+    return {
+      type: o?.series?.[0]?.type,
+      coord: o?.series?.[0]?.coordinateSystem,
+      cells: o?.series?.[0]?.data?.length,
+      xAxis: o?.xAxis?.[0]?.data,
+      visualMap: !!o?.visualMap?.length
+    }
+  })
+  console.log('heatmap:', JSON.stringify(info))
+
+  expect(info.type).toBe('heatmap')
+  expect(info.coord).toBe('cartesian2d')
+  expect(info.cells).toBe(15) // 5 регионов × 3 месяца
+  expect(info.xAxis.length).toBe(3)
+  expect(info.visualMap).toBe(true)
+})
+
+test('calendar heatmap: календарь на диапазон данных (ADR-196)', async ({ page }) => {
+  await page.goto('/reports/report.html?report=calendar-sales')
+  await page.waitForSelector('.chart-box canvas', { timeout: 30000 })
+  await page.waitForTimeout(2000)
+
+  const info = await page.evaluate(() => {
+    const chart = window.__charts?.find((c) => c.block?.chartType === 'calendar')
+    const o = chart?.instance.getOption()
+    const cal = o?.calendar?.[0]
+    return {
+      type: o?.series?.[0]?.type,
+      coord: o?.series?.[0]?.coordinateSystem,
+      days: o?.series?.[0]?.data?.length,
+      range: cal?.range,
+      firstDay: cal?.dayLabel?.nameMap?.[1],
+      months: cal?.monthLabel?.nameMap?.[0]
+    }
+  })
+  console.log('calendar:', JSON.stringify(info))
+
+  expect(info.type).toBe('heatmap')
+  expect(info.coord).toBe('calendar')
+  expect(info.days).toBeGreaterThan(80) // квартал
+  expect(info.range[0]).toBe('2026-01-01')
+  expect(info.firstDay).toBe('Пн') // подписи по-русски, понедельник первый
+  expect(info.months).toBe('Янв')
+})

@@ -19,7 +19,7 @@ import { hiddenLabels } from './legendFilter.js'
 import * as echarts from 'echarts'
 import RU from 'echarts/i18n/langRU'
 import { aggregateSeries } from '../engine/group.js'
-import { buildBandModel, buildGaugeModel, buildSankeyModel } from '../engine/charts.js'
+import { buildBandModel, buildCalendarModel, buildGaugeModel, buildHeatmapModel, buildSankeyModel } from '../engine/charts.js'
 import { drillAllowed } from '../engine/drill.js'
 
 echarts.registerLocale('RU', RU)
@@ -291,6 +291,120 @@ function buildOption() {
     yField: props.block.yField,
     aggregate: props.block.aggregate || 'sum'
   })
+
+  // Heatmap на декартовой сетке (ADR-196): матрица «категория × категория», цвет — значение
+  if (type === 'heatmap') {
+    const model = buildHeatmapModel(props.rows, {
+      xField: props.block.xField,
+      yField: props.block.yField,
+      valueField: props.block.valueField
+    })
+    const accent = cssColorValue(props.styles?.palette?.accent) || cssColors.value.accent
+    const low = cssColorValue('var(--rep-accent-soft)') || cssColors.value.bg
+    const unit = props.block.unit || ''
+    return {
+      animation: false,
+      textStyle: textStyle(),
+      grid: { left: 8, right: 24, top: 16, bottom: 64, containLabel: true },
+      tooltip: {
+        formatter: (p) => {
+          const cell = model.cells[p.dataIndex]
+          if (!cell) return ''
+          return `<b>${cell.xLabel}</b> · ${cell.yLabel}<br/>${fmt(cell.value)}${unit}`
+        }
+      },
+      xAxis: {
+        type: 'category',
+        data: model.xs,
+        splitArea: { show: true },
+        axisLabel: { color: textStyle()?.color, rotate: model.xs.length > 8 ? 30 : 0, interval: 0, fontSize: 11 }
+      },
+      yAxis: {
+        type: 'category',
+        data: model.ys,
+        splitArea: { show: true },
+        axisLabel: { color: textStyle()?.color, fontSize: 11 }
+      },
+      visualMap: {
+        min: model.min,
+        max: model.max === model.min ? model.min + 1 : model.max,
+        calculable: true,
+        orient: 'horizontal',
+        left: 'center',
+        bottom: 0,
+        itemWidth: 12,
+        itemHeight: 120,
+        textStyle: textStyle(),
+        // подписи границ — в тех же тысячах, что и таблица
+        formatter: (v) => fmt(v),
+        inRange: { color: [low, accent] }
+      },
+      series: [
+        {
+          type: 'heatmap',
+          data: model.cells.map((c) => [c.x, c.y, c.value]),
+          label: { show: props.block.showValues === true, color: textStyle()?.color, fontSize: 10 },
+          emphasis: { itemStyle: { shadowBlur: 6, shadowColor: 'rgba(0,0,0,0.35)' } }
+        }
+      ]
+    }
+  }
+
+  // Calendar Heatmap (ADR-196): одно значение на день, календарь на весь диапазон данных
+  if (type === 'calendar') {
+    const model = buildCalendarModel(props.rows, {
+      dateField: props.block.dateField,
+      valueField: props.block.valueField
+    })
+    const accent = cssColorValue(props.styles?.palette?.accent) || cssColors.value.accent
+    const low = cssColorValue('var(--rep-accent-soft)') || cssColors.value.bg
+    const unit = props.block.unit || ''
+    return {
+      animation: false,
+      textStyle: textStyle(),
+      tooltip: {
+        formatter: (p) => `<b>${p.data[0]}</b><br/>${fmt(p.data[1])}${unit}`
+      },
+      visualMap: {
+        min: model.min,
+        max: model.max === model.min ? model.min + 1 : model.max,
+        calculable: true,
+        orient: 'horizontal',
+        left: 'center',
+        bottom: 0,
+        itemWidth: 12,
+        itemHeight: 120,
+        textStyle: textStyle(),
+        formatter: (v) => fmt(v),
+        inRange: { color: [low, accent] }
+      },
+      calendar: {
+        top: 48,
+        left: 48,
+        right: 24,
+        bottom: 48,
+        range: model.start && model.end ? [model.start, model.end] : undefined,
+        cellSize: ['auto', 18],
+        splitLine: { show: false },
+        itemStyle: { color: 'transparent', borderWidth: 1, borderColor: cssColors.value.border },
+        // ECharts рисует дни и месяцы по-английски независимо от локали — задаём сами
+        dayLabel: {
+          color: textStyle()?.color,
+          firstDay: 1,
+          fontSize: 11,
+          // индекс 0 — воскресенье, поэтому первым идёт «Вс», а firstDay=1 ставит Пн первым
+          nameMap: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
+        },
+        monthLabel: {
+          color: textStyle()?.color,
+          fontSize: 11,
+          nameMap: ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек']
+        },
+        yearLabel: { show: model.years.length > 1, color: textStyle()?.color }
+      },
+      series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: model.data }]
+    }
+  }
 
   if (props.block.chartType === 'pie') {
     const first = series[0] || { data: [] }

@@ -400,13 +400,14 @@ void checkBlockHeight(ValidationResult &r, const Json::Value &block, const std::
 
 void checkChartBlock(ValidationResult &r, const Json::Value &block, const std::string &base) {
     checkBlockHeight(r, block, base);
-    static const std::vector<std::string> types = {"bar",  "line", "pie",   "area",  "scatter",
-                                                   "gauge", "sankey", "band", "sparkline"};
+    static const std::vector<std::string> types = {"bar",   "line", "pie",    "area",
+                                                   "scatter", "gauge", "sankey", "band",
+                                                   "sparkline", "heatmap", "calendar"};
     const std::string type = asString(block["chartType"]);
     if (!isOneOf(type, types)) {
         addError(r, base + ".chartType",
                  "chartType должен быть одним из: bar, line, pie, area, scatter, gauge, sankey, band, "
-                 "sparkline");
+                 "sparkline, heatmap, calendar");
         // для неизвестного вида поля всё равно проверяем: сообщений об опечатках должно быть больше одного
         if (asString(block["xField"]).empty()) addError(r, base + ".xField", "xField обязателен");
         if (asString(block["yField"]).empty()) addError(r, base + ".yField", "yField обязателен");
@@ -602,6 +603,27 @@ void checkChartBlock(ValidationResult &r, const Json::Value &block, const std::s
             if (std::set<std::string>(names.begin(), names.end()).size() != names.size()) {
                 addError(r, base + ".targetField",
                          "sourceField, targetField и valueField должны быть разными полями");
+            }
+        }
+    } else if (type == "heatmap") {
+        // матрица «категория × категория × значение» (ADR-196)
+        need("xField");
+        need("yField");
+        need("valueField");
+        for (const char *field : {"lowField", "highField", "bands", "levels", "sourceField", "targetField",
+                                  "dateField"}) {
+            if (!block[field].isNull()) {
+                addError(r, base + "." + field, std::string(field) + " не используется в heatmap");
+            }
+        }
+    } else if (type == "calendar") {
+        // календарь: одна дата и одно значение на день (ADR-196)
+        need("dateField");
+        need("valueField");
+        for (const char *field : {"xField", "yField", "seriesField", "lowField", "highField", "bands",
+                                  "levels", "sourceField", "targetField"}) {
+            if (!block[field].isNull()) {
+                addError(r, base + "." + field, std::string(field) + " не используется в calendar");
             }
         }
     } else {

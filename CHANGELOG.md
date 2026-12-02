@@ -1,5 +1,22 @@
 # История версий
 
+## v2.46.0 — 2026-11-20
+
+Диаграммы heatmap и calendar (ADR-196).
+
+### Что сделано
+- `chartType: "heatmap"` — матрица «категория × категория × значение» (`xField`, `yField`, `valueField`,
+  `visualMap`, опционально `showValues`);
+- `chartType: "calendar"` — одно значение на день (`dateField`, `valueField`), календарь на диапазон
+  данных, русские подписи дней и месяцев;
+- модели в `engine/charts.js` (`buildHeatmapModel`, `buildCalendarModel`, `isoDate`) + 6 кейсов vitest;
+- проверки в схеме и обоих валидаторах: обязательные поля, запрет посторонних;
+- примеры `heatmap-sales` (регион × месяц) и `calendar-sales` (90 дней квартала), 2 e2e-теста.
+
+### Проверки
+heatmap — 15 ячеек, `coordinateSystem: cartesian2d`; calendar — 90 дней, диапазон 2026-01-01…2026-03-31,
+`nameMap` по-русски. Пустой/null в данных не превращается в ноль.
+
 ## v2.45.2 — 2026-11-20
 
 Незаданный `statementTimeoutMs` внешнего источника получает общий предел (ADR-195).

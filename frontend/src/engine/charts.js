@@ -248,3 +248,88 @@ export function buildSankeyModel(rows, { sourceField, targetField, valueField, l
   const label = (name) => (display.has(name) ? display.get(name) : name)
   return { nodes: order, links, dropped, display, label, levels: chain }
 }
+
+/**
+ * Heatmap на декартовой сетке (ADR-196): строки набора уже агрегированы SQL —
+ * на входе пары (x, y) и значение. Возвращает оси в порядке появления и ячейки.
+ * Пустые и нечисловые значения пропускаются: дырка в матрице честнее нуля.
+ */
+export function buildHeatmapModel(rows, { xField, yField, valueField } = {}) {
+  const xs = []
+  const ys = []
+  const xIndex = new Map()
+  const yIndex = new Map()
+  const cells = []
+  let min = Infinity
+  let max = -Infinity
+
+  for (const row of rows || []) {
+    if (!row) continue
+    const x = row[xField]
+    const y = row[yField]
+    const raw = row[valueField]
+    // Number(null) === 0: без этой проверки пустая ячейка рисовалась бы нулём
+    if (raw === null || raw === undefined || raw === '') continue
+    const v = Number(raw)
+    if (x === null || x === undefined || x === '') continue
+    if (y === null || y === undefined || y === '') continue
+    if (!Number.isFinite(v)) continue
+    const xs_ = String(x)
+    const ys_ = String(y)
+    if (!xIndex.has(xs_)) {
+      xIndex.set(xs_, xs.length)
+      xs.push(xs_)
+    }
+    if (!yIndex.has(ys_)) {
+      yIndex.set(ys_, ys.length)
+      ys.push(ys_)
+    }
+    cells.push({ x: xIndex.get(xs_), y: yIndex.get(ys_), xLabel: xs_, yLabel: ys_, value: v })
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+
+  if (!cells.length) return { xs: [], ys: [], cells: [], min: 0, max: 0 }
+  return { xs, ys, cells, min, max }
+}
+
+/** Дата как YYYY-MM-DD: из набора приходит date или timestamp. */
+export function isoDate(value) {
+  if (value === null || value === undefined) return ''
+  const text = String(value)
+  if (text.length >= 10 && text[4] === '-' && text[7] === '-') return text.slice(0, 10)
+  return ''
+}
+
+/**
+ * Calendar Heatmap (ADR-196): по одному числу на день. Диапазон календаря —
+ * от минимальной до максимальной даты в данных, годы возвращаются для подписи.
+ */
+export function buildCalendarModel(rows, { dateField, valueField } = {}) {
+  const data = []
+  const byDate = new Map()
+  let min = Infinity
+  let max = -Infinity
+
+  for (const row of rows || []) {
+    if (!row) continue
+    const iso = isoDate(row[dateField])
+    if (!iso) continue
+    const raw = row[valueField]
+    if (raw === null || raw === undefined || raw === '') continue
+    const v = Number(raw)
+    if (!Number.isFinite(v)) continue
+    byDate.set(iso, (byDate.get(iso) || 0) + v)
+    if (v < min) min = v
+    if (v > max) max = v
+  }
+
+  for (const [date, value] of [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    data.push([date, value])
+  }
+  if (!data.length) return { data: [], start: '', end: '', years: [], min: 0, max: 0 }
+
+  const dates = data.map((d) => d[0]).sort()
+  const years = [...new Set(dates.map((d) => d.slice(0, 4)))]
+  return { data, start: dates[0], end: dates[dates.length - 1], years, min, max }
+}

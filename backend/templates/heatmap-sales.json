@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "id": "heatmap-sales",
+  "title": "Тепловая карта: регионы и месяцы",
+  "description": "Heatmap on Cartesian: цвет ячейки — сумма продаж региона за месяц. Данные агрегируются SQL (GROUP BY месяц, регион), шаблон задаёт оси и значение.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": {
+        "kind": "date"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT to_char(s.order_date, 'MM.YYYY') AS month, r.name AS region, sum(s.amount) AS amount FROM reports_examples.sales s JOIN reports_examples.regions r ON r.id = s.region_id WHERE s.order_date >= :from::date AND s.order_date <= :to::date GROUP BY 1, 2 ORDER BY min(s.order_date), 2"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "span": 12,
+      "text": "Каждая ячейка — сумма продаж региона за месяц. Насыщеннее цвет — больше продаж; наведение показывает точное значение, переключатель под графиком задаёт порог подсветки."
+    },
+    {
+      "type": "chart",
+      "chartType": "heatmap",
+      "title": "Сумма продаж: регион × месяц",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 420,
+      "xField": "month",
+      "yField": "region",
+      "valueField": "amount",
+      "unit": " ₽"
+    }
+  ],
+  "folder": "Диаграммы",
+  "tags": [
+    "heatmap",
+    "пример"
+  ]
+}

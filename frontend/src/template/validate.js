@@ -1306,8 +1306,11 @@ function checkGaugeZones(block, base, errors) {
           errors.push({ path: `${base}.reference`, message: 'reference: число или объект {value, label?, color?}' })
         }
       }
-      if (block.showValues !== undefined && type !== 'bar') {
-        errors.push({ path: `${base}.showValues`, message: 'showValues задаётся только для bar' })
+      if (block.showValues !== undefined && type !== 'bar' && type !== 'heatmap') {
+        errors.push({ path: `${base}.showValues`, message: 'showValues задаётся только для bar и heatmap' })
+      }
+      if (block.dateField !== undefined && type !== 'calendar') {
+        errors.push({ path: `${base}.dateField`, message: 'dateField задаётся только для calendar' })
       }
       // поля кольца (ADR-160) — только у pie, поля полукруга — только у gauge
       for (const field of ['donut', 'centerField', 'target', 'goalField']) {
@@ -1446,6 +1449,29 @@ function checkGaugeZones(block, base, errors) {
         }
         if (block.aggregate && !['sum', 'avg', 'min', 'max', 'count'].includes(block.aggregate)) {
           errors.push({ path: `${base}.aggregate`, message: 'для sankey агрегат: sum, avg, min, max, count' })
+        }
+      } else if (type === 'heatmap') {
+        // матрица «категория × категория × значение» (ADR-196)
+        need('xField')
+        need('yField')
+        need('valueField')
+        for (const field of ['lowField', 'highField', 'bands', 'levels', 'sourceField', 'targetField', 'dateField']) {
+          if (block[field] !== undefined) {
+            errors.push({ path: `${base}.${field}`, message: `${field} не используется в heatmap` })
+          }
+        }
+        const same = [block.xField, block.yField, block.valueField].filter(Boolean)
+        if (new Set(same).size !== same.length) {
+          errors.push({ path: `${base}.chartType`, message: 'xField, yField и valueField должны быть разными полями' })
+        }
+      } else if (type === 'calendar') {
+        // календарь: одна дата и одно значение на день (ADR-196)
+        need('dateField')
+        need('valueField')
+        for (const field of ['xField', 'yField', 'seriesField', 'lowField', 'highField', 'bands', 'levels', 'sourceField', 'targetField']) {
+          if (block[field] !== undefined) {
+            errors.push({ path: `${base}.${field}`, message: `${field} не используется в calendar` })
+          }
         }
       } else {
         need('xField')

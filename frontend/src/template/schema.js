@@ -1006,8 +1006,19 @@ export default {
             "gauge",
             "sankey",
             "band",
-            "sparkline"
+            "sparkline",
+            "heatmap",
+            "calendar"
           ]
+        },
+        "dateField": {
+          "type": "string",
+          "minLength": 1,
+          "description": "для chartType=calendar: поле с датой (YYYY-MM-DD) — ADR-196"
+        },
+        "showValues": {
+          "type": "boolean",
+          "description": "для chartType=heatmap: подписывать значения в ячейках — ADR-196"
         },
         "orientation": {
           "enum": [

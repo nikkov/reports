@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "id": "calendar-sales",
+  "title": "Календарь продаж",
+  "description": "Calendar Heatmap: одно значение на день — сумма продаж за квартал. Пустые дни остаются пустыми ячейками календаря.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": {
+        "kind": "date"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "daily": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT s.order_date::text AS day, sum(s.amount) AS amount FROM reports_examples.sales s WHERE s.order_date >= :from::date AND s.order_date <= :to::date GROUP BY 1 ORDER BY 1"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "span": 12,
+      "text": "Календарь на весь диапазон данных: цвет дня — сумма продаж. Наведение показывает дату и сумму; диапазон календаря строится по минимальной и максимальной дате набора."
+    },
+    {
+      "type": "chart",
+      "chartType": "calendar",
+      "title": "Продажи по дням",
+      "dataKey": "daily",
+      "span": 12,
+      "height": 380,
+      "dateField": "day",
+      "valueField": "amount",
+      "unit": " ₽"
+    }
+  ],
+  "folder": "Диаграммы",
+  "tags": [
+    "calendar",
+    "heatmap",
+    "пример"
+  ]
+}
