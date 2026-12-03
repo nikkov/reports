@@ -1,0 +1,302 @@
+{
+  "version": 2,
+  "id": "align-check",
+  "title": "Проверка выравнивания",
+  "description": "Три таблицы: шапка и итоги выровнены по вертикали сверху, по центру и снизу; в колонках — выравнивание по горизонтали слева, по центру и справа. Длинная подпись итога и перенос в ячейке делают строку высокой, чтобы вертикаль была видна.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": {
+        "kind": "date"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT coalesce(s.category,'Без категории') AS category, r.name AS region, count(*) AS orders, sum(s.amount) AS amount, s.category || ' — проверка выравнивания по вертикали в высокой строке' AS note FROM reports_examples.sales s JOIN reports_examples.regions r ON r.id = s.region_id WHERE s.order_date >= :from::date AND s.order_date <= :to::date GROUP BY 1,2,5 ORDER BY 1,2 LIMIT 6"
+    }
+  },
+  "blocks": [
+    {
+      "type": "table",
+      "title": "Вертикаль: сверху",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 420,
+      "grandTotal": true,
+      "subtotalLabel": "Итого по категории: {value} — подпись в две строки для проверки вертикали",
+      "grandTotalLabel": "Всего за период — тоже в две строки для проверки",
+      "styles": {
+        "header": {
+          "align": "left",
+          "verticalAlign": "top"
+        },
+        "subtotal": {
+          "align": "left",
+          "verticalAlign": "top"
+        },
+        "grandtotal": {
+          "align": "left",
+          "verticalAlign": "top"
+        },
+        "columns": {
+          "category": {
+            "headerAlign": "left"
+          },
+          "region": {
+            "headerAlign": "center"
+          },
+          "orders": {
+            "headerAlign": "right"
+          },
+          "amount": {
+            "headerAlign": "center"
+          },
+          "note": {
+            "headerAlign": "left"
+          }
+        }
+      },
+      "columns": [
+        {
+          "field": "category",
+          "title": "Категория: слева",
+          "width": 150,
+          "align": "left",
+          "group": true,
+          "subtotal": true
+        },
+        {
+          "field": "region",
+          "title": "Регион: по центру",
+          "width": 130,
+          "align": "center"
+        },
+        {
+          "field": "orders",
+          "title": "Заказов: справа",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 120,
+          "align": "right"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма: данные справа, шапка по центру",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 150,
+          "align": "right"
+        },
+        {
+          "field": "note",
+          "title": "Длинный текст для высокой строки: проверка вертикального выравнивания",
+          "width": 260,
+          "wrap": true
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Вертикаль: по центру",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 420,
+      "grandTotal": true,
+      "subtotalLabel": "Итого по категории: {value} — подпись в две строки для проверки вертикали",
+      "grandTotalLabel": "Всего за период — тоже в две строки для проверки",
+      "styles": {
+        "header": {
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "subtotal": {
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "grandtotal": {
+          "align": "left",
+          "verticalAlign": "middle"
+        },
+        "columns": {
+          "category": {
+            "headerAlign": "left"
+          },
+          "region": {
+            "headerAlign": "center"
+          },
+          "orders": {
+            "headerAlign": "right"
+          },
+          "amount": {
+            "headerAlign": "center"
+          },
+          "note": {
+            "headerAlign": "left"
+          }
+        }
+      },
+      "columns": [
+        {
+          "field": "category",
+          "title": "Категория: слева",
+          "width": 150,
+          "align": "left",
+          "group": true,
+          "subtotal": true
+        },
+        {
+          "field": "region",
+          "title": "Регион: по центру",
+          "width": 130,
+          "align": "center"
+        },
+        {
+          "field": "orders",
+          "title": "Заказов: справа",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 120,
+          "align": "right"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма: данные справа, шапка по центру",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 150,
+          "align": "right"
+        },
+        {
+          "field": "note",
+          "title": "Длинный текст для высокой строки: проверка вертикального выравнивания",
+          "width": 260,
+          "wrap": true
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Вертикаль: снизу",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 420,
+      "grandTotal": true,
+      "subtotalLabel": "Итого по категории: {value} — подпись в две строки для проверки вертикали",
+      "grandTotalLabel": "Всего за период — тоже в две строки для проверки",
+      "styles": {
+        "header": {
+          "align": "left",
+          "verticalAlign": "bottom"
+        },
+        "subtotal": {
+          "align": "left",
+          "verticalAlign": "bottom"
+        },
+        "grandtotal": {
+          "align": "left",
+          "verticalAlign": "bottom"
+        },
+        "columns": {
+          "category": {
+            "headerAlign": "left"
+          },
+          "region": {
+            "headerAlign": "center"
+          },
+          "orders": {
+            "headerAlign": "right"
+          },
+          "amount": {
+            "headerAlign": "center"
+          },
+          "note": {
+            "headerAlign": "left"
+          }
+        }
+      },
+      "columns": [
+        {
+          "field": "category",
+          "title": "Категория: слева",
+          "width": 150,
+          "align": "left",
+          "group": true,
+          "subtotal": true
+        },
+        {
+          "field": "region",
+          "title": "Регион: по центру",
+          "width": 130,
+          "align": "center"
+        },
+        {
+          "field": "orders",
+          "title": "Заказов: справа",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 120,
+          "align": "right"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма: данные справа, шапка по центру",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 150,
+          "align": "right"
+        },
+        {
+          "field": "note",
+          "title": "Длинный текст для высокой строки: проверка вертикального выравнивания",
+          "width": 260,
+          "wrap": true
+        }
+      ]
+    }
+  ],
+  "folder": "Оформление",
+  "tags": [
+    "выравнивание",
+    "тест"
+  ]
+}

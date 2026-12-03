@@ -742,6 +742,8 @@ test('типографика: размеры шрифта по зонам и в�
       headerSize: th.fontSize,
       headerWeight: th.fontWeight,
       headerAlign: th.textAlign,
+      // шапки колонок с явным headerAlign (ADR-200): слева, по центру, справа
+      headerAligns: [...document.querySelectorAll('.rt-table thead tr:last-child th')].map((c) => getComputedStyle(c).textAlign),
       bodySize: cell(1).fontSize,
       regionAlign: cell(0).textAlign,
       dateAlign: cell(1).textAlign,
@@ -751,7 +753,9 @@ test('типографика: размеры шрифта по зонам и в�
 
   expect(info.headerSize).toBe('15px')
   expect(info.headerWeight).toBe('700')
-  expect(info.headerAlign).toBe('center')
+  // headerAlign колонки главнее выравнивания зоны (ADR-200), а зона header.align = center
+  expect(info.headerAlign).toBe('left')
+  expect(info.headerAligns.slice(0, 5)).toEqual(['left', 'center', 'center', 'left', 'right'])
   expect(info.bodySize).toBe('12px')
   // все три вида: влево, по центру, вправо
   expect(info.regionAlign).toBe('left')
@@ -4492,4 +4496,40 @@ test('печать 1000 строк: перенос в ячейках и разб
 
   const pdf = await page.pdf({ format: 'A4', landscape: true })
   expect(pdf.length).toBeGreaterThan(100000) // многостраничный документ
+})
+
+test('выравнивание шапки и итогов по горизонтали и вертикали (ADR-200)', async ({ page }) => {
+  await page.goto('/reports/report.html?report=align-check')
+  await page.waitForSelector('.rt-table tbody tr', { timeout: 40000 })
+  await page.waitForTimeout(1800)
+
+  const info = await page.evaluate(() => {
+    const out = []
+    for (const rt of document.querySelectorAll('.rt')) {
+      const th = [...rt.querySelectorAll('thead th')].map((c) => ({
+        textAlign: getComputedStyle(c).textAlign,
+        valign: getComputedStyle(c).verticalAlign
+      }))
+      const sub = [...rt.querySelectorAll('tbody tr.subtotal td')].map((c) => getComputedStyle(c).textAlign)
+      const grand = [...rt.querySelectorAll('tbody tr.grandtotal td')].map((c) => ({
+        textAlign: getComputedStyle(c).textAlign,
+        valign: getComputedStyle(c).verticalAlign
+      }))
+      out.push({ th, sub, grand })
+    }
+    return out
+  })
+  console.log('выравнивание:', JSON.stringify(info.map((t) => ({ th: t.th.map((c) => c.textAlign + '/' + c.valign) }))))
+
+  // три таблицы: вертикаль шапки top → middle → bottom
+  expect(info.map((t) => t.th[0].valign)).toEqual(['top', 'middle', 'bottom'])
+  // горизонталь по колонкам: слева, по центру, справа, по центру (headerAlign), слева
+  for (const table of info) {
+    expect(table.th.map((c) => c.textAlign)).toEqual(['left', 'center', 'right', 'center', 'left'])
+    // данные и итоги держат выравнивание колонки, а не зоны
+    expect(table.sub.slice(0, 4)).toEqual(['left', 'center', 'right', 'right'])
+    expect(table.grand.map((c) => c.textAlign).slice(0, 4)).toEqual(['left', 'center', 'right', 'right'])
+    // в итогах вертикаль та же, что у зоны
+    expect(table.grand[0].valign).toBe(table.th[0].valign)
+  }
 })

@@ -208,7 +208,9 @@ const columns = computed(() =>
       // перенос текста в ячейке (ADR-199)
       wrap: !!l.col.wrap,
       align,
-      headerAlign: styleColumn?.headerAlign || align
+      // Шапка выравнивается отдельно (ADR-200): headerAlign колонки главнее, иначе —
+      // выравнивание зоны header.align; align данных шапку не перебивает
+      headerAlign: styleColumn?.headerAlign
     }
   })
 )

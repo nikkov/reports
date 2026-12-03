@@ -13,6 +13,7 @@
               :colspan="cell.colspan || 1"
               :rowspan="cell.rowspan || 1"
               :class="{ num: cell.align === 'right', group: (cell.rowspan || 1) > 1 && ri < headerRows.length - 1 }"
+              :style="cell.align ? { textAlign: cell.align } : undefined"
             >
               {{ cell.title }}
             </th>
@@ -90,6 +91,7 @@
               :colspan="cell.colspan || 1"
               :rowspan="cell.rowspan || 1"
               :class="{ num: cell.align === 'right' }"
+              :style="cell.align ? { textAlign: cell.align } : undefined"
             >{{ cell.title }}</th>
           </tr>
         </thead>
@@ -315,7 +317,8 @@ const headerRows = computed(() => {
         existing.colspan++
         continue
       }
-      const cell = { title: path[l], colspan: 1, rowspan: 1, align: 'left' }
+      // Группа заголовка выравнивается как зона header.align, а не жёстко влево (ADR-200)
+      const cell = { title: path[l], colspan: 1, rowspan: 1 }
       runs[l].set(prefix, cell)
       rows[l].push(cell)
     }
@@ -323,7 +326,7 @@ const headerRows = computed(() => {
       title: col.title,
       colspan: 1,
       rowspan: depth - path.length,
-      align: col.headerAlign || col.align
+      align: col.headerAlign || (col.align === 'right' ? 'right' : undefined)
     })
   }
   return rows
@@ -596,8 +599,12 @@ function cellStyle(index, rowIndex, zone) {
   const col = props.columns[index]
   const o = props.styles.columns?.[col?.columnKey]
   const rule = props.ruleStyle ? props.ruleStyle(rowIndex, col?.columnKey, zone) : null
-  if (!o && !rule) return undefined
+  // Выравнивание колонки (columns[].align) действует и в строках итогов: раньше правило зоны
+  // (.rt-table tr.subtotal td) перебивало его, и числа в итогах уезжали влево (ADR-200)
+  const columnAlign = col?.align
+  if (!o && !rule && !columnAlign) return undefined
   const style = { ...(rule || {}) }
+  if (columnAlign && !o?.align) style.textAlign = columnAlign
   if (!o) return style
   if (o.align) style.textAlign = o.align
   if (o.colors?.text) style.color = o.colors.text
