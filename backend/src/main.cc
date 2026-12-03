@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 // execinfo.h есть только в glibc/macOS — под Windows заголовка нет, поэтому включаем
 // по платформе; сама диагностика мьютекса тоже собрана под __linux__ (ADR-153)
 #if defined(__linux__)
@@ -210,7 +211,17 @@ std::string columnType(const std::string &name,
 Json::Value fieldToJson(const orm::Field &f, const std::string &type) {
     if (f.isNull()) return Json::Value(Json::nullValue);
     const std::string v = f.as<std::string>();
-    if (type == "int" || type == "float") {
+    // Числа берём у драйвера как числа, а не через строку: std::string у double
+    // печатается с шестью значащими цифрами, и 1234567.891 приходил в браузер
+    // как «1.23457e+06» — ни точности, ни округления (ADR-201)
+    if (type == "float") {
+        try {
+            return Json::Value(f.as<double>());
+        } catch (...) {
+            return Json::Value(v);
+        }
+    }
+    if (type == "int") {
         Json::Value num;
         Json::Reader reader;
         if (reader.parse(v, num) && num.isNumeric()) return num;
@@ -246,9 +257,11 @@ std::string cellText(const Json::Value &v) {
     if (v.isInt64()) return std::to_string(v.asInt64());
     if (v.isUInt64()) return std::to_string(v.asUInt64());
     if (v.isDouble()) {
-        std::ostringstream os;
-        os << v.asDouble();
-        return os.str();
+        // Кратчайшее представление double (round-trip), а не шесть значащих цифр:
+        // иначе в CSV/книге терялись цифры, которые видит пользователь (ADR-201)
+        char buf[64];
+        const auto res = std::to_chars(buf, buf + sizeof(buf), v.asDouble());
+        return std::string(buf, res.ptr);
     }
     return v.asString();
 }
@@ -2927,7 +2940,7 @@ int main() {
     auto buildSheet = [dataDb, &templates, &templatesRaw, &draftsParsed, &draftsRaw, &templatesMutex,
                        &connRegistry, &resolveDataset, &restCache, maxRows](
                           const std::string &reportId, const std::string &requestedDataset,
-                          const Json::Value &rawParams, const bool wantDraft,
+                          const Json::Value &rawParams, const bool wantDraft, const int blockIndex,
                           std::function<void(int status, const std::string &code,
                                              const rep::ExportSheet &sheet, const std::string &message)> done) {
         Json::Value body;
@@ -2987,11 +3000,24 @@ int main() {
             return;
         }
 
+        // В отчёте может быть несколько таблиц: block выбирает нужную (0 — первая).
+        // Раньше бралась последняя таблица, и первая тихо терялась (ADR-201)
         Json::Value block;
+        int tableIndex = -1;
         for (const auto &b : tpl["blocks"]) {
             if (b.get("type", "").asString() != "table") continue;
-            if (block.isNull() || (!datasetKey.empty() && b.get("dataKey", "").asString() == datasetKey)) {
+            ++tableIndex;
+            if (tableIndex == blockIndex) {
                 block = b;
+                break;
+            }
+        }
+        if (block.isNull() && !tpl["blocks"].empty()) {
+            for (const auto &b : tpl["blocks"]) {
+                if (b.get("type", "").asString() == "table") {
+                    block = b;
+                    break;
+                }
             }
         }
 
@@ -3004,6 +3030,8 @@ int main() {
             std::string aggregateText; // текст в строках итогов вместо суммы (ADR-190)
             bool hidden;               // скрытая колонка группировки (ADR-191)
             bool wrap;                 // перенос текста в ячейке (ADR-199)
+            int decimals = -1;         // знаков после запятой: -1 — формат не задан (ADR-201)
+            bool percent = false;      // процент: значение × 100 и « %»
         };
         std::vector<Leaf> leaves;
         std::vector<std::size_t> groupColumns;
@@ -3025,16 +3053,29 @@ int main() {
                                                         ? col["aggregate_text"].asString()
                                                         : "";
             const bool aggregated = col.isMember("aggregate") && aggregateText.empty();
+            // decimals сам по себе делает колонку числовой: шаблон просит точность,
+            // а не «показать как есть» (ADR-201)
+            const int decimals = col.isMember("decimals") && col["decimals"].isIntegral()
+                                     ? col["decimals"].asInt()
+                                     : -1;
+            const bool percent = fmt == "percent";
             const bool numeric = aggregateText.empty() &&
                                  (fmt == "number" || fmt == "integer" || fmt == "percent" ||
-                                  fmt == "currency" || aggregated);
-            const std::string numFmt = fmt == "percent" ? "0.00%" : numeric ? "# ##0" : "";
+                                  fmt == "currency" || aggregated || decimals >= 0);
+            // Формат Excel повторяет точность колонки: "# ##0.00" вместо общего "# ##0"
+            std::string numFmt;
+            if (numeric) {
+                const int digits = decimals >= 0 ? decimals : (percent ? 1 : 0);
+                numFmt = percent ? "0" : "# ##0";
+                if (digits > 0) numFmt += "." + std::string(static_cast<std::size_t>(digits), '0');
+                if (percent) numFmt += "%";
+            }
             if (col["group"].asBool()) {
                 if (col["subtotal"].asBool()) subtotalLevels.push_back(static_cast<int>(groupColumns.size()));
                 groupColumns.push_back(leaves.size());
             }
             leaves.push_back({col.get("field", "").asString(), col.get("title", "").asString(), numeric, numFmt,
-                              aggregated, aggregateText, hiddenCol, col["wrap"].asBool()});
+                              aggregated, aggregateText, hiddenCol, col["wrap"].asBool(), decimals, percent});
         };
         const std::string sheetTitle = tpl.get("title", "").asString();
         // на экране общий итог включён по умолчанию (ADR-1); в книге — так же
@@ -3060,7 +3101,8 @@ int main() {
                     rep::ExportSheet sheet;
                     sheet.title = sheetTitle;
                     for (const auto &leaf : leaves) {
-                        sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden, leaf.wrap});
+                        sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden, leaf.wrap,
+                                                 leaf.decimals, leaf.percent});
                     }
                     for (const auto &kv : bag.values()) sheet.params.emplace_back(kv.first, kv.second);
                     std::map<std::string, size_t> index;
@@ -3136,7 +3178,8 @@ int main() {
                 rep::ExportSheet sheet;
                 sheet.title = sheetTitle;
                 for (const auto &leaf : leaves) {
-                    sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden, leaf.wrap});
+                    sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden, leaf.wrap,
+                                                 leaf.decimals, leaf.percent});
                 }
                 for (const auto &kv : bag.values()) sheet.params.emplace_back(kv.first, kv.second);
 
@@ -3183,9 +3226,9 @@ int main() {
 
     // CSV и XLSX строятся из одного листа: письмо и скачивание не расходятся.
     auto buildCsv = [buildSheet](const std::string &reportId, const std::string &requestedDataset,
-                                 const Json::Value &rawParams, const bool wantDraft,
+                                 const Json::Value &rawParams, const bool wantDraft, const int blockIndex,
                                  std::function<void(int, const std::string &, const std::string &, int)> done) {
-        buildSheet(reportId, requestedDataset, rawParams, wantDraft,
+        buildSheet(reportId, requestedDataset, rawParams, wantDraft, blockIndex,
                    [done](int status, const std::string &code, const rep::ExportSheet &sheet,
                           const std::string &message) {
                        if (status != 200) {
@@ -3277,9 +3320,9 @@ int main() {
     };
 
     auto buildXlsx = [buildSheet, attachImages](const std::string &reportId, const std::string &requestedDataset,
-                                  const Json::Value &rawParams, const bool wantDraft,
+                                  const Json::Value &rawParams, const bool wantDraft, const int blockIndex,
                                   std::function<void(int, const std::string &, const std::string &, int)> done) {
-        buildSheet(reportId, requestedDataset, rawParams, wantDraft,
+        buildSheet(reportId, requestedDataset, rawParams, wantDraft, blockIndex,
                    [done, reportId, attachImages](int status, const std::string &code,
                                                   const rep::ExportSheet &sheetOriginal,
                                                   const std::string &message) {
@@ -3337,6 +3380,7 @@ int main() {
             }
             buildXlsx(
                 reportId, (*body).get("dataset", "").asString(), (*body)["params"], wantDraft,
+                (*body).get("block", 0).asInt(),
                 [cb, reportId, req](int status, const std::string &code, const std::string &bytes, int) {
                     if (status != 200) {
                         sendError(cb, static_cast<HttpStatusCode>(status), code, bytes);
@@ -3389,6 +3433,7 @@ int main() {
                 }
             }
             buildCsv(reportId, (*body).get("dataset", "").asString(), (*body)["params"], wantDraft,
+                     (*body).get("block", 0).asInt(),
                      [cb, reportId](int status, const std::string &code, const std::string &payload, int) {
                          if (status != 200) {
                              sendError(cb, static_cast<HttpStatusCode>(status), code, payload);
@@ -5170,9 +5215,9 @@ const std::string from = req->getParameter("from");
                 promise->set_value({status, code, payload, count});
             };
             if (wantXlsx) {
-                buildXlsx(reportId, "", params, false, emit);
+                buildXlsx(reportId, "", params, false, 0, emit);
             } else {
-                buildCsv(reportId, "", params, false, emit);
+                buildCsv(reportId, "", params, false, 0, emit);
             }
         });
 

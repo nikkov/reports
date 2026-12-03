@@ -67,23 +67,25 @@ function groupDigits(intPart, separator) {
 function formatNumber(value, spec) {
   const n = Number(value)
   if (!Number.isFinite(n)) return String(value)
-  const negative = n < 0
   const digits = spec.style === 'integer' ? 0 : spec.decimals
 
-  let body
-  if (digits === undefined) {
-    // без явного числа знаков — как раньше: ru-RU, не больше трёх дробных
-    body = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(Math.abs(n))
-    if (spec.group !== NBSP) body = body.replace(/\u00a0/g, spec.group)
-    if (spec.decimal !== ',') body = body.replace(',', spec.decimal)
-  } else {
-    const fixed = Math.abs(n).toFixed(digits)
-    const [intPart, fracPart] = fixed.split('.')
-    body = groupDigits(intPart, spec.group) + (fracPart ? spec.decimal + fracPart : '')
-  }
+  // Округление — десятичное (halfExpand), а не toFixed: toFixed округляет двоичное
+  // представление, и 1.005.toFixed(2) даёт «1.00», 2.675 — «2.67» (ADR-201).
+  // Intl округляет по десятичному значению числа, поэтому 1,01 и 2,68 получаются верно.
+  const intl = new Intl.NumberFormat('en-US', {
+    useGrouping: false,
+    roundingMode: 'halfExpand',
+    minimumFractionDigits: digits ?? 0,
+    maximumFractionDigits: digits ?? 3
+  })
+  const raw = intl.format(Math.abs(n))
+  const [intPart, fracPart] = raw.split('.')
+  let body = groupDigits(intPart, spec.group) + (fracPart ? spec.decimal + fracPart : '')
 
   const text = `${spec.prefix}${body}${spec.suffix}`
-  if (!negative) return text
+  // Минус у нуля не печатаем: -1e-7 при двух знаках — это 0,00, а не «-0,00» (ADR-201)
+  const isZero = !/[1-9]/.test(body)
+  if (n >= 0 || isZero) return text
   return spec.negative === 'parentheses' ? `(${text})` : `-${text}`
 }
 
@@ -111,13 +113,22 @@ export function formatCell(format, decimals, value) {
     const n = Number(value)
     if (!Number.isFinite(n)) return String(value)
     const digits = spec.decimals === undefined ? 1 : spec.decimals
-    return `${(n * 100).toFixed(digits).replace('.', spec.decimal)} %`
+    const scaled = n * 100
+    const text = new Intl.NumberFormat('en-US', {
+      useGrouping: false,
+      roundingMode: 'halfExpand',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits
+    }).format(Math.abs(scaled)).replace('.', spec.decimal)
+    // Процент от -1e-7 — это 0,0 %, без минуса (ADR-201)
+    const sign = scaled < 0 && /[1-9]/.test(text) ? '-' : ''
+    return `${sign}${text} %`
   }
 
   if (spec.style === 'currency') {
     const n = Number(value)
     if (!Number.isFinite(n)) return String(value)
-    return formatNumber(n, { ...spec, decimals: spec.decimals ?? 2, suffix: spec.suffix || ` ${NBSP}₽` })
+    return formatNumber(n, { ...spec, decimals: spec.decimals ?? 2, suffix: spec.suffix || `${NBSP}₽` })
   }
 
   return formatNumber(value, spec)
@@ -128,6 +139,8 @@ export function columnFormat(col, styleColumn) {
   const format = styleColumn?.format ?? col?.format
   if (format) return { format, decimals: (typeof format === 'object' ? format.decimals : undefined) ?? col?.decimals }
   if (col?.type === 'date') return { format: 'date', decimals: undefined }
-  if (col?.aggregate) return { format: 'number', decimals: col?.decimals }
+  // decimals сам по себе включает числовой формат: без этого «1e-07» и «1.23457e+06»
+  // печатались как есть, хотя шаблон просил 0…4 знака (ADR-201)
+  if (col?.aggregate || col?.decimals !== undefined) return { format: 'number', decimals: col?.decimals }
   return null
 }

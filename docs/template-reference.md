@@ -996,7 +996,7 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
 | `aggregate` | enum | `sum`, `avg`, `min`, `max`, `count`, `countDistinct`; требует `field` |
 | `format` | enum | `number`, `percent`, `currency`, `date`, `integer` |
 | `type` | enum | `int`, `float`, `text`, `date`, `bool` (подсказка для формата) |
-| `decimals` | integer 0…6 | знаков после запятой (для `percent` по умолчанию 1) |
+| `decimals` | integer 0…6 | знаков после запятой (для `percent` по умолчанию 1); само по себе включает числовой формат; округление десятичное half-up: 1,005 → 1,01, 2,675 → 2,68 (ADR-201) |
 | `width` | integer ≥ 40 | ширина в px |
 | `align` | enum | `left`, `right`, `center` |
 | `children` | array | вложенные колонки для двухуровневого заголовка (без `field`/`expression`/`aggregate`/`group`) |

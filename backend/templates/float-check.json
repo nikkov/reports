@@ -1,0 +1,157 @@
+{
+  "version": 2,
+  "id": "float-check",
+  "title": "Проверка чисел с плавающей точкой",
+  "description": "Округление и точность: 0…6 знаков после запятой, проценты, деньги, отрицательные в скобках, свои разделители. Есть пограничные значения (1,005 и 2,675 — классические ловушки двоичного представления), 0,1 + 0,2, одна треть, очень большие и очень маленькие числа. Итог — сумма сырых значений с округлением до 2 знаков.",
+  "params": [],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "values": {
+      "connection": "main",
+      "sql": "SELECT t.label, t.val FROM (VALUES ('0,1 + 0,2', 0.1::float8 + 0.2::float8), ('1,005 (округление до 2)', 1.005::float8), ('2,675 (округление до 2)', 2.675::float8), ('2,5', 2.5::float8), ('-2,5', -2.5::float8), ('0,005', 0.005::float8), ('-0,005', -0.005::float8), ('1/3', 1.0::float8/3), ('2/3', 2.0::float8/3), ('1e-7', 1e-7::float8), ('-1e-7', -1e-7::float8), ('1 234 567,891', 1234567.891::float8), ('999 999 999 999,995', 999999999999.995::float8), ('-1 234,5678', -1234.5678::float8)) AS t(label, val)"
+    }
+  },
+  "blocks": [
+    {
+      "type": "table",
+      "title": "Округление и точность: одна и та же величина в разных форматах",
+      "dataKey": "values",
+      "span": 12,
+      "height": 560,
+      "grandTotal": true,
+      "grandTotalLabel": "Итог (сумма значений)",
+      "columns": [
+        {
+          "field": "label",
+          "title": "Значение",
+          "width": 210,
+          "align": "left"
+        },
+        {
+          "field": "val",
+          "title": "Сырое (6 знаков)",
+          "type": "float",
+          "align": "right",
+          "decimals": 6,
+          "aggregate": "sum"
+        },
+        {
+          "field": "val",
+          "title": "0 знаков",
+          "type": "float",
+          "align": "right",
+          "decimals": 0
+        },
+        {
+          "field": "val",
+          "title": "1 знак",
+          "type": "float",
+          "align": "right",
+          "decimals": 1
+        },
+        {
+          "field": "val",
+          "title": "2 знака",
+          "type": "float",
+          "align": "right",
+          "decimals": 2
+        },
+        {
+          "field": "val",
+          "title": "3 знака",
+          "type": "float",
+          "align": "right",
+          "decimals": 3
+        },
+        {
+          "field": "val",
+          "title": "4 знака",
+          "type": "float",
+          "align": "right",
+          "decimals": 4
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Проценты, деньги, скобки и разделители",
+      "dataKey": "values",
+      "span": 12,
+      "height": 420,
+      "columns": [
+        {
+          "field": "label",
+          "title": "Значение",
+          "width": 210,
+          "align": "left"
+        },
+        {
+          "field": "val",
+          "title": "Процент, 1 знак",
+          "type": "float",
+          "align": "right",
+          "decimals": 1,
+          "format": "percent"
+        },
+        {
+          "field": "val",
+          "title": "Процент, 2 знака",
+          "type": "float",
+          "align": "right",
+          "decimals": 2,
+          "format": "percent"
+        },
+        {
+          "field": "val",
+          "title": "Деньги, 2 знака",
+          "type": "float",
+          "align": "right",
+          "decimals": 2,
+          "format": "currency"
+        },
+        {
+          "field": "val",
+          "title": "Скобки для минуса",
+          "type": "float",
+          "align": "right",
+          "decimals": 2,
+          "format": {
+            "style": "number",
+            "negative": "parentheses"
+          }
+        },
+        {
+          "field": "val",
+          "title": "Точка как разделитель",
+          "type": "float",
+          "align": "right",
+          "decimals": 2,
+          "format": {
+            "style": "number",
+            "decimal": ".",
+            "group": " "
+          }
+        }
+      ]
+    }
+  ],
+  "folder": "Оформление",
+  "tags": [
+    "числа",
+    "округление",
+    "тест"
+  ]
+}

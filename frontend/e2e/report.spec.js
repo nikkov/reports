@@ -3326,8 +3326,9 @@ test('скрытые колонки: не видны на экране и в в�
   // значение скрытой колонки profit участвует в марже: в таблице есть проценты
   expect(await page.locator('.blocks').innerText()).toMatch(/\d+[.,]\d+\s*%/)
 
-  // в CSV скрытых колонок нет, а вычисляемая «Штук на 1000 руб.» есть
-  const csv = await request.post('/api/report/export.csv', { data: { reportId: 'hidden-columns', params: { from: '2026-01-01', to: '2026-01-31' } } })
+  // в CSV скрытых колонок нет, а вычисляемая «Штук на 1000 руб.» есть.
+  // Вычисляемая колонка живёт во второй таблице отчёта, поэтому просим block: 1 (ADR-201)
+  const csv = await request.post('/api/report/export.csv', { data: { reportId: 'hidden-columns', params: { from: '2026-01-01', to: '2026-01-31' }, block: 1 } })
   const text = await csv.text()
   const header = text.split('\r\n')[0]
   expect(header).not.toContain('скрыт')
@@ -4532,4 +4533,32 @@ test('выравнивание шапки и итогов по горизонт�
     // в итогах вертикаль та же, что у зоны
     expect(table.grand[0].valign).toBe(table.th[0].valign)
   }
+})
+
+test('числа: округление и точность по колонке (ADR-201)', async ({ page }) => {
+  await page.goto('/report.html?report=float-check')
+  await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible({ timeout: 30000 })
+
+  const rows = await page.evaluate(() =>
+    [...document.querySelectorAll('.rt-table tbody tr.detail')].map((tr) => [...tr.children].map((c) => c.innerText))
+  )
+  const byLabel = (label) => rows.find((r) => r[0].startsWith(label))
+  const NBSP = '\u00a0'
+
+  // 1,005 и 2,675: десятичное округление, а не toFixed от двоичного значения
+  expect(byLabel('1,005')).toEqual(['1,005 (округление до 2)', '1,005000', '1', '1,0', '1,01', '1,005', '1,0050'])
+  expect(byLabel('2,675')[4]).toBe('2,68')
+  // отрицательные: half away from zero, минус у нуля не печатается
+  expect(byLabel('-2,5')[2]).toBe('-3')
+  expect(byLabel('-1e-7')[4]).toBe('0,00')
+  // большие числа: группировка и все цифры на месте
+  expect(byLabel('1 234 567')[1]).toBe('1' + NBSP + '234' + NBSP + '567,891000')
+  expect(byLabel('999 999 999 999')[1]).toBe('999' + NBSP + '999' + NBSP + '999' + NBSP + '999,995000')
+  // проценты, деньги и скобки
+  expect(byLabel('1,005')[0]).toBeTruthy()
+  const second = await page.evaluate(() =>
+    [...document.querySelectorAll('.rt')[1].querySelectorAll('tbody tr.detail')].map((tr) => [...tr.children].map((c) => c.innerText))
+  )
+  const pct = second.find((r) => r[0].startsWith('-1e-7'))
+  expect(pct.slice(1, 5)).toEqual(['0,0 %', '0,00 %', '0,00' + NBSP + '₽', '0,00'])
 })

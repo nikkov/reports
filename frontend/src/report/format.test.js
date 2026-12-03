@@ -40,7 +40,8 @@ describe('formatCell: числа', () => {
   })
 
   it('валюта: две знака и знак рубля по умолчанию', () => {
-    expect(formatCell('currency', undefined, 1234.5)).toBe('1' + NBSP + '234,50' + ' ' + NBSP + '₽')
+    // один разделитель перед ₽: раньше был пробел + NBSP и получалось два пробела (ADR-201)
+    expect(formatCell('currency', undefined, 1234.5)).toBe('1' + NBSP + '234,50' + NBSP + '₽')
   })
 
   it('даты: ISO → 05.03.2026, с временем — добавляет часы', () => {
@@ -89,5 +90,35 @@ describe('columnFormat: источник формата', () => {
 describe('normalizeFormat', () => {
   it('строка превращается в объект с умолчаниями', () => {
     expect(normalizeFormat('percent', 2)).toMatchObject({ style: 'percent', decimals: 2, decimal: ',' })
+  })
+})
+
+describe('ADR-201: десятичное округление и точность', () => {
+  it('округляет по десятичным цифрам, а не по двоичному значению', () => {
+    // toFixed давал 1,00 и 2,67 — половина «терялась» в двоичном представлении
+    expect(formatCell('number', 2, 1.005)).toBe('1,01')
+    expect(formatCell('number', 2, 2.675)).toBe('2,68')
+    expect(formatCell('number', 2, 0.005)).toBe('0,01')
+    expect(formatCell('number', 0, 2.5)).toBe('3')
+    expect(formatCell('number', 0, -2.5)).toBe('-3')
+    expect(formatCell('number', 2, 0.1 + 0.2)).toBe('0,30')
+  })
+
+  it('большие числа не переходят в экспоненту и не теряют цифры', () => {
+    expect(formatCell('number', 3, 1234567.891)).toBe('1' + NBSP + '234' + NBSP + '567,891')
+    expect(formatCell('number', 2, 999999999999.995)).toBe('1' + NBSP + '000' + NBSP + '000' + NBSP + '000' + NBSP + '000,00')
+    expect(formatCell('number', 2, 1e-7)).toBe('0,00')
+  })
+
+  it('не печатает минус у нуля', () => {
+    expect(formatCell('number', 2, -0.004)).toBe('0,00')
+    expect(formatCell('percent', 1, -1e-7)).toBe('0,0 %')
+    expect(formatCell('percent', 2, 0.2054)).toBe('20,54 %')
+  })
+
+  it('decimals без format включает числовой формат', () => {
+    const col = { field: 'val', type: 'float', decimals: 2 }
+    expect(columnFormat(col, undefined)).toEqual({ format: 'number', decimals: 2 })
+    expect(formatCell(columnFormat(col).format, columnFormat(col).decimals, 1.005)).toBe('1,01')
   })
 })

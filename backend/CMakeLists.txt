@@ -34,6 +34,7 @@ add_library(rep_core STATIC
   src/join.cc
   src/logging.cc
   src/negotiate.cc
+  src/number_format.cc
   src/rest_client.cc
   src/smtp.cc
   src/subscriptions.cc
@@ -107,6 +108,7 @@ add_executable(rep_tests
   tests/auth_test.cc
   tests/base_path_test.cc
   tests/connections_test.cc
+  tests/number_format_test.cc
   tests/static_web_test.cc
   tests/dataset_test.cc
   tests/join_test.cc
