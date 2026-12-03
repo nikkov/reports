@@ -3003,6 +3003,7 @@ int main() {
             bool aggregated;
             std::string aggregateText; // текст в строках итогов вместо суммы (ADR-190)
             bool hidden;               // скрытая колонка группировки (ADR-191)
+            bool wrap;                 // перенос текста в ячейке (ADR-199)
         };
         std::vector<Leaf> leaves;
         std::vector<std::size_t> groupColumns;
@@ -3033,7 +3034,7 @@ int main() {
                 groupColumns.push_back(leaves.size());
             }
             leaves.push_back({col.get("field", "").asString(), col.get("title", "").asString(), numeric, numFmt,
-                              aggregated, aggregateText, hiddenCol});
+                              aggregated, aggregateText, hiddenCol, col["wrap"].asBool()});
         };
         const std::string sheetTitle = tpl.get("title", "").asString();
         // на экране общий итог включён по умолчанию (ADR-1); в книге — так же
@@ -3059,7 +3060,7 @@ int main() {
                     rep::ExportSheet sheet;
                     sheet.title = sheetTitle;
                     for (const auto &leaf : leaves) {
-                        sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden});
+                        sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden, leaf.wrap});
                     }
                     for (const auto &kv : bag.values()) sheet.params.emplace_back(kv.first, kv.second);
                     std::map<std::string, size_t> index;
@@ -3135,7 +3136,7 @@ int main() {
                 rep::ExportSheet sheet;
                 sheet.title = sheetTitle;
                 for (const auto &leaf : leaves) {
-                    sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden});
+                    sheet.columns.push_back({leaf.title, leaf.numFmt, leaf.numeric, leaf.hidden, leaf.wrap});
                 }
                 for (const auto &kv : bag.values()) sheet.params.emplace_back(kv.first, kv.second);
 

@@ -206,6 +206,10 @@ void checkTableBlock(ValidationResult &r,
             if (col["subtotal"].asBool() && !group) {
                 addError(r, cpath, "подытог допустим только у групповой колонки");
             }
+            if (col["wrap"].asBool() && (!col["aggregate"].isNull() || hasExpr)) {
+                addWarning(r, cpath,
+                           "wrap у вычисляемой колонки: числа переносятся редко, проверьте ширину");
+            }
             if (!group && !col["aggregate"].isNull() && !hasField) {
                 addError(r, cpath, "агрегат требует поля field");
             }

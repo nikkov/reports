@@ -695,6 +695,10 @@ export default {
         "hidden": {
           "type": "boolean"
         },
+        "wrap": {
+          "type": "boolean",
+          "description": "показывать текст ячейки в несколько строк вместо обрезки многоточием (ADR-199)"
+        },
         "aggregate": {
           "enum": [
             "sum",

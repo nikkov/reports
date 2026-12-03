@@ -1166,6 +1166,12 @@ function checkGaugeZones(block, base, errors) {
           // Скрытая группа допустима (ADR-191): группировка и подытоги считаются по её значениям,
           // а подпись итога выводится в первую видимую колонку строки
         }
+        if (col.wrap && (col.aggregate || hasExpr)) {
+          warnings.push({
+            path: cpath,
+            message: 'wrap у вычисляемой колонки: числа переносятся редко, проверьте ширину'
+          })
+        }
         if (!col.group && col.aggregate && !hasField) {
           errors.push({ path: cpath, message: 'агрегат требует поля field' })
         }

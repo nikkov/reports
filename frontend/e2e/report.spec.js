@@ -4451,3 +4451,45 @@ test('перенос в строках итогов не «уводит» таб
   expect(Math.abs(after.table - before.table)).toBeLessThanOrEqual(3)
   expect(after.grandVisible).toBe(true)
 })
+
+test('печать 1000 строк: перенос в ячейках и разбиение на страницы (ADR-199)', async ({ page, context }) => {
+  await context.addInitScript(() => { window.__printed = 0; window.print = () => { window.__printed++ } })
+  await page.goto('/reports/report.html?report=print-1000')
+  await page.waitForSelector('.rt-table tbody tr', { timeout: 60000 })
+  await page.waitForTimeout(2000)
+
+  const screen = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.rt-table tbody tr[data-row]')]
+    const heights = [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))]
+    return { heights, meta: document.querySelector('.meta')?.innerText || '' }
+  })
+  console.log('экран:', JSON.stringify(screen))
+
+  // текст разной длины: есть строки одной высоты и строки с переносом
+  expect(screen.heights.some((h) => h > 30)).toBe(true)
+  expect(screen.meta).toContain('1000')
+
+  await page.getByRole('button', { name: 'Печать / PDF' }).click()
+  await page.waitForFunction(() => window.__printed > 0, null, { timeout: 60000 })
+  await page.emulateMedia({ media: 'print' })
+  await page.waitForTimeout(1200)
+
+  const print = await page.evaluate(() => {
+    const layer = document.querySelector('.rt-print')
+    const tables = [...layer.querySelectorAll('table')]
+    const rows = tables.reduce((sum, t) => sum + t.tBodies[0].rows.length, 0)
+    const heights = new Set()
+    for (const t of tables) for (const tr of t.tBodies[0].rows) heights.add(Math.round(tr.getBoundingClientRect().height))
+    // шапка печатного слоя: длинный заголовок должен занимать больше одной строки
+    const th = layer.querySelector('thead th')
+    return { pages: tables.length, rows, heights: [...heights], headerH: Math.round(th.getBoundingClientRect().height) }
+  })
+  console.log('печать:', JSON.stringify(print))
+
+  expect(print.rows).toBe(1001) // 1000 заказов + ничего лишнего
+  expect(print.heights.some((h) => h > 30)).toBe(true)
+  expect(print.headerH).toBeGreaterThan(30)
+
+  const pdf = await page.pdf({ format: 'A4', landscape: true })
+  expect(pdf.length).toBeGreaterThan(100000) // многостраничный документ
+})

@@ -1052,6 +1052,7 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
 | `xField` / `yField` / `valueField` | матрица для `heatmap`: категория по X, категория по Y и значение (ADR-196) |
 | `dateField` / `valueField` | для `calendar`: поле с датой (`YYYY-MM-DD`) и значение дня (ADR-196) |
 | `showValues` | `bar` и `heatmap`: подписывать значения прямо в ячейках (ADR-196) |
+| `wrap` | колонка таблицы: текст переносится на несколько строк вместо обрезки многоточием (ADR-199); высоту строки учитывает таблица, в Excel включается перенос |
 | `min` / `max` / `unit` | шкала и суффикс подписи — у `gauge`; `unit` также у `heatmap`/`calendar` |
 | `thresholds` / `zoneColors` | границы цветовых зон и их цвета — только для `gauge` (см. «Цветовые зоны») |
 | `aggregate` | агрегат: у `line`/`bar`/`pie`/`area`/`scatter` — по `yField`, у `sankey` — по `valueField`, у `gauge` — по единственному значению (`sum` по умолчанию) |

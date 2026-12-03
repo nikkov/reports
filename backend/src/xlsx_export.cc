@@ -197,15 +197,18 @@ bool writeXlsx(const std::string &path, const ExportSheet &sheet, std::string &e
     std::vector<lxw_format *> grandFormats(sheet.columns.size(), nullptr);
     for (size_t c = 0; c < sheet.columns.size(); ++c) {
         const bool numeric = !sheet.columns[c].numFmt.empty();
+        const bool wrap = sheet.columns[c].wrap;
         if (numeric) {
             lxw_format *fmt = workbook_add_format(wb);
             format_set_num_format(fmt, sheet.columns[c].numFmt.c_str());
             formats[c] = fmt;
 
+            if (wrap) format_set_text_wrap(fmt);
             lxw_format *sub = workbook_add_format(wb);
             format_set_num_format(sub, sheet.columns[c].numFmt.c_str());
             format_set_bold(sub);
             format_set_bg_color(sub, 0xF7F9FC);
+            if (wrap) format_set_text_wrap(sub);
             subtotalFormats[c] = sub;
 
             lxw_format *grand = workbook_add_format(wb);
@@ -213,19 +216,28 @@ bool writeXlsx(const std::string &path, const ExportSheet &sheet, std::string &e
             format_set_bold(grand);
             format_set_bg_color(grand, 0xE9EDF2);
             format_set_top(grand, LXW_BORDER_MEDIUM);
+            if (wrap) format_set_text_wrap(grand);
             grandFormats[c] = grand;
             continue;
         }
         lxw_format *sub = workbook_add_format(wb);
         format_set_bold(sub);
         format_set_bg_color(sub, 0xF7F9FC);
+        if (wrap) format_set_text_wrap(sub);
         subtotalFormats[c] = sub;
 
         lxw_format *grand = workbook_add_format(wb);
         format_set_bold(grand);
         format_set_bg_color(grand, 0xE9EDF2);
         format_set_top(grand, LXW_BORDER_MEDIUM);
+        if (wrap) format_set_text_wrap(grand);
         grandFormats[c] = grand;
+        if (wrap) {
+            // у текстовой колонки своего формата не было — создаём, чтобы включить перенос
+            lxw_format *fmt = workbook_add_format(wb);
+            format_set_text_wrap(fmt);
+            formats[c] = fmt;
+        }
     }
 
     // какие ячейки объединены и должны заполняться только с первой строки диапазона

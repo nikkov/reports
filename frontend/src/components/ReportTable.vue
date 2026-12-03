@@ -41,7 +41,8 @@
                   total: row.kind !== 'detail',
                   inherit: cell.inherit,
                   cont: cell.continued,
-                  phantom: cell.hidden
+                  phantom: cell.hidden,
+                  wrap: columns[cell.col]?.wrap
                 }"
                 @mouseenter="showCellTip($event, cellTextOf(cell))"
                 @mouseleave="hideCellTip()"
@@ -109,7 +110,8 @@
                 ctr: columns[cell.col]?.align === 'center',
                 total: rows[i].kind !== 'detail',
                 inherit: cell.inherit,
-                cont: cell.continued
+                cont: cell.continued,
+                wrap: columns[cell.col]?.wrap
               }"
             >{{ cellTextOf(cell) }}</td>
           </tr>
@@ -991,6 +993,14 @@ function cellsAt(index) {
   vertical-align: var(--rt-g-valign, middle);
   padding: var(--rt-g-padding, 2px 8px);
   border-top: 2px solid color-mix(in srgb, var(--rt-border, var(--rep-focus)) 70%, transparent);
+}
+/* Перенос в ячейке (ADR-199): колонка с wrap: true показывает текст в несколько строк —
+   высоту строки подстраивает замер (ADR-197), в печати строка переносится на страницу */
+.rt-table td.wrap {
+  white-space: pre-line;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 /* Подпись итога может быть длинной («Итого по категории: Без категории») — переносим её,
    а не обрезаем многоточием; \n из шаблона тоже работает (ADR-187, ADR-188) */

@@ -1,0 +1,118 @@
+{
+  "version": 2,
+  "id": "print-1000",
+  "title": "Печать: 1000 строк, текст в несколько строк",
+  "description": "Тысяча заказов с текстом разной длины: колонки «Клиент» и «Товар» переносятся в несколько строк (wrap: true), заголовки тоже длинные. Для проверки разбиения на страницы при печати.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": {
+        "kind": "date"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 10000
+    }
+  },
+  "datasets": {
+    "orders": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT s.id, CASE WHEN s.id % 4 = 0 THEN s.customer || ' — ООО «' || s.product || '», г. Москва, ул. Примерная, д. 1, корп. 2' WHEN s.id % 7 = 0 THEN s.customer || ' (VIP-клиент, договор поставки № 45/2026)' ELSE s.customer END AS customer, CASE WHEN s.id % 3 = 0 THEN s.product || ' — упаковка, серия, артикул ' || s.id || ', срок годности 24 мес.' ELSE s.product END AS product, coalesce(s.category, '—') AS category, s.order_date::text AS day, s.qty, s.amount FROM reports_examples.sales s WHERE s.order_date >= :from::date AND s.order_date <= :to::date ORDER BY s.order_date, s.id LIMIT 1000"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "span": 12,
+      "text": "1000 строк. Колонки «Клиент» и «Товар» помечены wrap: true — длинный текст переносится в ячейке на 2–3 строки, короткий остаётся одной строкой. Заголовки нарочно длинные: часть из них тоже занимает две строки. При печати таблица должна разбиваться на страницы по строкам, шапка повторяться на каждой странице, а строки не должны разрываться посередине."
+    },
+    {
+      "type": "table",
+      "title": "Заказы за период",
+      "dataKey": "orders",
+      "span": 12,
+      "height": 600,
+      "columns": [
+        {
+          "field": "id",
+          "title": "№",
+          "type": "int",
+          "width": 70,
+          "align": "right"
+        },
+        {
+          "field": "day",
+          "title": "Дата заказа",
+          "width": 90
+        },
+        {
+          "field": "customer",
+          "title": "Клиент (наименование по договору)",
+          "width": 150,
+          "wrap": true
+        },
+        {
+          "field": "product",
+          "title": "Товар по номенклатурному справочнику, полное наименование",
+          "width": 190,
+          "wrap": true
+        },
+        {
+          "field": "category",
+          "title": "Категория",
+          "width": 100
+        },
+        {
+          "field": "qty",
+          "title": "Кол-во",
+          "type": "int",
+          "width": 70,
+          "align": "right"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма, руб.",
+          "type": "int",
+          "format": "number",
+          "width": 110,
+          "align": "right"
+        }
+      ]
+    }
+  ],
+  "folder": "Оформление",
+  "tags": [
+    "печать",
+    "таблица",
+    "тест"
+  ]
+}

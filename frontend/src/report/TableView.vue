@@ -205,6 +205,8 @@ const columns = computed(() =>
       title: l.col.title,
       headerPath: l.headerPath,
       width: l.col.width || 150,
+      // перенос текста в ячейке (ADR-199)
+      wrap: !!l.col.wrap,
       align,
       headerAlign: styleColumn?.headerAlign || align
     }
