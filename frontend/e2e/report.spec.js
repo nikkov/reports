@@ -4635,3 +4635,28 @@ test('даты в текстовом блоке: формат по параме�
   expect(printed).toContain('1 марта 2026')
   expect(printed).not.toContain('{{')
 })
+
+test('стили отдельных ячеек многоуровневой шапки (ADR-205)', async ({ page }) => {
+  await page.goto('/report.html?report=sales-matrix')
+  await page.waitForSelector('.rt-table thead th', { timeout: 40000 })
+  await page.waitForTimeout(1200)
+
+  const th = await page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll('.rt-table thead th')].map((el) => {
+        const s = getComputedStyle(el)
+        return [el.innerText.trim(), { weight: s.fontWeight, style: s.fontStyle, color: s.color, bg: s.backgroundColor, align: s.textAlign, size: s.fontSize }]
+      })
+    )
+  )
+
+  // группа «Финансы»: свой фон, цвет, крупный жирный шрифт, по центру
+  expect(th['Финансы']).toMatchObject({ weight: '800', size: '15px', color: 'rgb(11, 61, 145)', bg: 'rgb(219, 231, 255)', align: 'center' })
+  // листья: «Сумма» — синий и жирный, «Прибыль» — зелёный курсив, оба справа
+  expect(th['Сумма']).toMatchObject({ weight: '700', color: 'rgb(29, 78, 216)', align: 'right' })
+  expect(th['Прибыль']).toMatchObject({ weight: '600', style: 'italic', color: 'rgb(15, 123, 63)', align: 'right' })
+  // соседняя колонка вне группы — без этих стилей, но со своим фоном и курсивом
+  expect(th['Рентабельность']).toMatchObject({ style: 'italic', bg: 'rgb(255, 244, 214)', align: 'center' })
+  // стиль листа не протёк на «Регион»
+  expect(th['Регион']).toMatchObject({ weight: '600', style: 'normal' })
+})

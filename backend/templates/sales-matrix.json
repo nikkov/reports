@@ -2,7 +2,7 @@
   "version": 2,
   "id": "sales-matrix",
   "title": "Продажи: регион × категория",
-  "description": "Двухуровневая шапка (объединённый заголовок «Финансы»), две группировки, рентабельность по группе и диаграмма по регионам.",
+  "description": "Двухуровневая шапка (объединённый заголовок «Финансы»), две группировки, рентабельность по группе и диаграмма по регионам. Шапка: у группы «Финансы» свой фон и шрифт, у «Сумма» — цвет и вес, у «Прибыль» — курсив и зелёный, у «Рентабельность» — фон и центрирование (ADR-205).",
   "params": [
     {
       "name": "from",
@@ -81,7 +81,16 @@
               "type": "int",
               "aggregate": "sum",
               "format": "number",
-              "width": 150
+              "width": 150,
+              "style": {
+                "headerAlign": "right",
+                "font": {
+                  "weight": 700
+                },
+                "colors": {
+                  "text": "#1d4ed8"
+                }
+              }
             },
             {
               "field": "profit",
@@ -89,16 +98,48 @@
               "type": "int",
               "aggregate": "sum",
               "format": "number",
-              "width": 150
+              "width": 150,
+              "style": {
+                "headerAlign": "right",
+                "font": {
+                  "style": "italic",
+                  "weight": 600
+                },
+                "colors": {
+                  "text": "#0f7b3f"
+                }
+              }
             }
-          ]
+          ],
+          "style": {
+            "align": "center",
+            "headerAlign": "center",
+            "font": {
+              "size": 15,
+              "weight": 800
+            },
+            "colors": {
+              "background": "#dbe7ff",
+              "text": "#0b3d91"
+            }
+          }
         },
         {
           "title": "Рентабельность",
           "expression": "sum(profit) / sum(amount)",
           "format": "percent",
           "decimals": 2,
-          "width": 140
+          "width": 140,
+          "style": {
+            "align": "center",
+            "headerAlign": "center",
+            "font": {
+              "style": "italic"
+            },
+            "colors": {
+              "background": "#fff4d6"
+            }
+          }
         }
       ]
     },

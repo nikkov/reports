@@ -13,7 +13,7 @@
               :colspan="cell.colspan || 1"
               :rowspan="cell.rowspan || 1"
               :class="{ num: cell.align === 'right', group: (cell.rowspan || 1) > 1 && ri < headerRows.length - 1 }"
-              :style="cell.align ? { textAlign: cell.align } : undefined"
+              :style="headerCellStyle(cell)"
             >
               {{ cell.title }}
             </th>
@@ -91,7 +91,7 @@
               :colspan="cell.colspan || 1"
               :rowspan="cell.rowspan || 1"
               :class="{ num: cell.align === 'right' }"
-              :style="cell.align ? { textAlign: cell.align } : undefined"
+              :style="headerCellStyle(cell)"
             >{{ cell.title }}</th>
           </tr>
         </thead>
@@ -320,8 +320,9 @@ const headerRows = computed(() => {
         existing.colspan++
         continue
       }
-      // Группа заголовка выравнивается как зона header.align, а не жёстко влево (ADR-200)
-      const cell = { title: path[l], colspan: 1, rowspan: 1 }
+      // Группа заголовка выравнивается как зона header.align, а не жёстко влево (ADR-200);
+      // узел группы нужен, чтобы применить её стиль (columns[].style у группы, ADR-205)
+      const cell = { title: path[l], colspan: 1, rowspan: 1, node: col.headerNodes?.[l] }
       runs[l].set(prefix, cell)
       rows[l].push(cell)
     }
@@ -329,7 +330,8 @@ const headerRows = computed(() => {
       title: col.title,
       colspan: 1,
       rowspan: depth - path.length,
-      align: col.headerAlign || (col.align === 'right' ? 'right' : undefined)
+      align: col.headerAlign || (col.align === 'right' ? 'right' : undefined),
+      leaf: col
     })
   }
   return rows
@@ -601,11 +603,13 @@ function colWidth(index) {
 function cellStyle(index, rowIndex, zone) {
   const col = props.columns[index]
   const o = props.styles.columns?.[col?.columnKey]
+  // Стиль самой колонки (columns[].style, ADR-205) действует и на ячейки тела
+  const own = col?.style || {}
   const rule = props.ruleStyle ? props.ruleStyle(rowIndex, col?.columnKey, zone) : null
   // Выравнивание колонки (columns[].align) действует и в строках итогов: раньше правило зоны
   // (.rt-table tr.subtotal td) перебивало его, и числа в итогах уезжали влево (ADR-200)
   const columnAlign = col?.align
-  if (!o && !rule && !columnAlign) return undefined
+  if (!o && !rule && !columnAlign && !Object.keys(own).length) return undefined
   const style = { ...(rule || {}) }
   if (columnAlign && !o?.align) style.textAlign = columnAlign
   if (!o) return style
@@ -617,6 +621,15 @@ function cellStyle(index, rowIndex, zone) {
   if (o.font?.size) style.fontSize = o.font.size + 'px'
   if (o.font?.weight) style.fontWeight = String(o.font.weight)
   if (o.font?.style) style.fontStyle = o.font.style
+  // Собственный стиль колонки главнее стиля из styles.columns (ADR-205)
+  if (own.align) style.textAlign = own.align
+  if (own.colors?.text) style.color = own.colors.text
+  if (own.colors?.background) style.background = own.colors.background
+  if (own.padding) style.padding = own.padding
+  if (own.font?.family) style.fontFamily = own.font.family + ', system-ui, sans-serif'
+  if (own.font?.size) style.fontSize = own.font.size + 'px'
+  if (own.font?.weight) style.fontWeight = String(own.font.weight)
+  if (own.font?.style) style.fontStyle = own.font.style
   return style
 }
 
@@ -808,6 +821,26 @@ const printVars = computed(() => {
   const { height, ...rest } = rootStyle.value
   return rest
 })
+
+// Стиль ячейки заголовка (ADR-205): собственный стиль узла (колонки или группы) главнее
+// стиля колонки из styles.columns, а тот — зоны header. Шрифт, цвета, отступы и выравнивание.
+function headerCellStyle(cell) {
+  const own = cell?.node?.style || cell?.leaf?.style || {}
+  const columnKey = cell?.leaf?.columnKey
+  const columnStyle = columnKey ? props.styles?.columns?.[columnKey] || {} : {}
+  const merged = { ...columnStyle, ...own }
+  const style = {}
+  const align = merged.headerAlign || merged.align || cell?.align
+  if (align) style.textAlign = align
+  if (merged.colors?.text) style.color = merged.colors.text
+  if (merged.colors?.background) style.background = merged.colors.background
+  if (merged.padding) style.padding = merged.padding
+  if (merged.font?.family) style.fontFamily = merged.font.family + ', system-ui, sans-serif'
+  if (merged.font?.size) style.fontSize = merged.font.size + 'px'
+  if (merged.font?.weight) style.fontWeight = String(merged.font.weight)
+  if (merged.font?.style) style.fontStyle = merged.font.style
+  return Object.keys(style).length ? style : undefined
+}
 
 // Индекс группы для видимой колонки: скрытая колонка группировки сдвигает номера,
 // поэтому «колонка 0» не всегда «группа 0» (ADR-202)

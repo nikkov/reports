@@ -1018,7 +1018,28 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
 | `width` | integer ≥ 40 | ширина в px |
 | `align` | enum | `left`, `right`, `center` |
 | `children` | array | вложенные колонки для двухуровневого заголовка (без `field`/`expression`/`aggregate`/`group`) |
+| `style` | object | стиль ячейки заголовка (и колонки): `font` (`family`, `size`, `weight`, `style`), `colors` (`text`, `background`, `border` — hex), `padding`, `align`, `headerAlign`; у группы с `children` стиль применяется к её ячейке в шапке (ADR-205) |
 | `hidden` | boolean | скрытая колонка (ADR-158): значение приходит из набора и участвует в выражениях и `aggregate`, но ни заголовок, ни ячейка не выводятся — в таблице, Excel, CSV и печати её нет |
+
+### Стили отдельных ячеек многоуровневой шапки (ADR-205)
+
+У группы (`children`) и у обычной колонки можно задать `style`: шрифт, цвет, фон, отступы и
+выравнивание. Стиль относится к ячейке этой колонки в заголовке; у листа он действует и на ячейки тела.
+
+```json
+{ "title": "Финансы", "style": { "align": "center", "headerAlign": "center",
+    "font": { "size": 15, "weight": 800 }, "colors": { "background": "#dbe7ff", "text": "#0b3d91" } },
+  "children": [
+    { "field": "amount", "title": "Сумма", "style": { "headerAlign": "right",
+        "font": { "weight": 700 }, "colors": { "text": "#1d4ed8" } } },
+    { "field": "profit", "title": "Прибыль", "style": { "headerAlign": "right",
+        "font": { "style": "italic", "weight": 600 }, "colors": { "text": "#0f7b3f" } } }
+  ] }
+```
+
+Приоритет: `style` колонки или группы → `styles.columns.<ключ>` → `styles.header`. Цвета — hex;
+стиль перекрывает тему (ADR-156), поэтому в тёмной теме заданный цвет остаётся тем же.
+Пример: отчёт «Продажи: регион × категория» (`sales-matrix`).
 
 ### Скрытые колонки (ADR-158)
 

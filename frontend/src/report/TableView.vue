@@ -171,17 +171,18 @@ const leaves = computed(() => {
   const out = []
   // Скрытая колонка (ADR-158): значение есть в строке (по нему считаются выражения и агрегаты),
   // но ни заголовка, ни ячейки на экране нет — поэтому в листья она не попадает.
-  const walk = (col, path) => {
+  const walk = (col, path, nodes) => {
     if (Array.isArray(col.children)) {
-      for (const child of col.children) walk(child, path.concat(col.title))
+      // Узлы групп нужны, чтобы применить их стили к ячейкам многоуровневой шапки (ADR-205)
+      for (const child of col.children) walk(child, path.concat(col.title), nodes.concat(col))
       return
     }
     // Скрытая негрупповая колонка значений в модели не нужна (выражения читают строку).
     // Скрытая групповая — остаётся: по ней строятся группы и подытоги (ADR-191).
     if (col.hidden && !col.group) return
-    out.push({ col, headerPath: path, hidden: !!col.hidden })
+    out.push({ col, headerPath: path, headerNodes: nodes, hidden: !!col.hidden })
   }
-  for (const col of props.block.columns) walk(col, [])
+  for (const col of props.block.columns) walk(col, [], [])
   return out
 })
 
@@ -212,7 +213,11 @@ const columns = computed(() =>
       align,
       // Шапка выравнивается отдельно (ADR-200): headerAlign колонки главнее, иначе —
       // выравнивание зоны header.align; align данных шапку не перебивает
-      headerAlign: styleColumn?.headerAlign
+      headerAlign: styleColumn?.headerAlign,
+      // Стиль ячейки заголовка: собственный стиль колонки (columns[].style, ADR-205)
+      // и узлы групп — чтобы у «Финансы», «Сумма» и «Прибыль» были разные шрифты и цвета
+      style: l.col.style,
+      headerNodes: l.headerNodes
     }
   })
 )
