@@ -42,6 +42,7 @@
     :columns="columns"
     :merges="visibleMerges"
     :group-count="view.groupCount"
+    :group-indexes="visibleGroupIndexes"
     :height="height"
     :expanded="expandedIds"
     :collapsible="collapsible"
@@ -62,6 +63,7 @@
     :columns="columns"
     :merges="visibleMerges"
     :group-count="view.groupCount"
+    :group-indexes="visibleGroupIndexes"
     :height="height"
     :expanded="expandedIds"
     :collapsible="collapsible"
@@ -292,6 +294,17 @@ const brokenExpr = computed(() => {
 })
 
 const view = computed(() => (leafCols.value.some((c) => c.group) ? groupedView() : flatView()))
+
+// Номер группы для каждой видимой колонки: скрытая колонка группировки не попадает в thead,
+// поэтому видимая «колонка 0» может быть «группой 1» (ADR-202)
+const visibleGroupIndexes = computed(() => {
+  const byLeaf = new Map()
+  let g = 0
+  leafCols.value.forEach((c, i) => {
+    if (c.group) byLeaf.set(i, g++)
+  })
+  return visibleLeaves.value.map(({ i }) => (byLeaf.has(i) ? byLeaf.get(i) : -1))
+})
 
 // Объединения пересчитываются на видимые колонки: скрытая колонка группировки
 // в thead не попадает, и индексы сдвигаются (ADR-191)

@@ -207,6 +207,9 @@ const props = defineProps({
   columns: { type: Array, required: true }, // [{field,title,align,width}]
   merges: { type: Array, default: () => [] }, // [{row,col,rowspan,colspan}]
   groupCount: { type: Number, default: 0 }, // колонки-группы (объединяются)
+  // индекс группы (в groupPath) для каждой видимой колонки, -1 — не групповая (ADR-202):
+  // при скрытой колонке группировки номер видимой колонки не совпадает с номером группы
+  groupIndexes: { type: Array, default: null },
   height: { type: Number, default: 520 },
   overscan: { type: Number, default: 8 },
   // печать: включаем печатный слой (ADR-28), экран остаётся виртуализированным
@@ -557,7 +560,7 @@ const colWidths = computed(() => {
       ctx.font = item.font
       textWidth = Math.max(textWidth, ctx.measureText(item.text).width)
     }
-    const groupCol = index < (props.groupCount || 0)
+    const groupCol = groupOfColumn(index) >= 0
     const padding = padOf(styles.body.padding)
     // +1 px на границу, +16 px на шеврон у групповой колонки, +4 px запас на округление
     return Math.ceil(textWidth) + padding + 1 + (groupCol ? 16 : 0) + 4
@@ -766,7 +769,8 @@ function printCells(index, chunk) {
   if (!row) return []
   const cells = []
   for (let col = 0; col < props.columns.length; col++) {
-    const groupCol = col < (props.groupCount || 0) && member(row, col)
+    const g = groupOfColumn(col)
+    const groupCol = g >= 0 && member(row, g)
     if (!groupCol) {
       cells.push({
         key: col,
@@ -776,11 +780,11 @@ function printCells(index, chunk) {
         continued: false,
         text: props.cellText(row, props.columns[col].field),
         plain: row.kind === 'detail',
-        inherit: row.kind === 'subtotal' && col < row.level
+        inherit: row.kind === 'subtotal' && g < row.level
       })
       continue
     }
-    const run = allRuns.value[col].find((r) => index >= r.start && index < r.end)
+    const run = allRuns.value[g].find((r) => index >= r.start && index < r.end)
     if (!run) continue
     const from = Math.max(run.start, chunk.start)
     if (index !== from) continue
@@ -793,7 +797,7 @@ function printCells(index, chunk) {
       continued: from > run.start,
       text: props.cellText(props.rows[run.start], props.columns[col].field),
       plain: row.kind === 'detail',
-      inherit: row.kind === 'subtotal' && col < row.level
+      inherit: row.kind === 'subtotal' && g < row.level
     })
   }
   return cells
@@ -805,6 +809,14 @@ const printVars = computed(() => {
   return rest
 })
 
+// Индекс группы для видимой колонки: скрытая колонка группировки сдвигает номера,
+// поэтому «колонка 0» не всегда «группа 0» (ADR-202)
+function groupOfColumn(col) {
+  const map = props.groupIndexes
+  if (Array.isArray(map) && map[col] !== undefined) return map[col]
+  return col < (props.groupCount || 0) ? col : -1
+}
+
 function cellsAt(index) {
   const row = props.rows[index]
   if (!row) return []
@@ -812,7 +824,8 @@ function cellsAt(index) {
   const cells = []
 
   for (let col = 0; col < props.columns.length; col++) {
-    const isGroupCol = col < (props.groupCount || 0) && member(row, col)
+    const g = groupOfColumn(col)
+    const isGroupCol = g >= 0 && member(row, g)
     if (!isGroupCol) {
       cells.push({
         key: col,
@@ -823,19 +836,19 @@ function cellsAt(index) {
         continued: false,
         text: props.cellText(row, props.columns[col].field),
         plain: row.kind === 'detail',
-        inherit: row.kind === 'subtotal' && col < row.level,
+        inherit: row.kind === 'subtotal' && g >= 0 && g < row.level,
         // строка итога: клик по её подписи разворачивает группу обратно
-        toggle: props.collapsible && row.kind === 'subtotal' && col === row.level ? row.groupPath : null,
+        toggle: props.collapsible && row.kind === 'subtotal' && g === row.level ? row.groupPath : null,
         // переход доступен и с подытога, и с ячейки группы в детальной строке
         drillable:
           Boolean(props.drill) &&
-          (row.kind === 'detail' ? col < (props.groupCount || 0) : row.kind === 'subtotal' && col === row.level),
-        expanded: props.expanded.has((row.groupPath || []).slice(0, col + 1).join('\u0001'))
+          (row.kind === 'detail' ? g >= 0 : row.kind === 'subtotal' && g === row.level),
+        expanded: g >= 0 && props.expanded.has((row.groupPath || []).slice(0, g + 1).join('\u0001'))
       })
       continue
     }
 
-    const run = runs.value[col].find((r) => rel >= r.start && rel < r.end)
+    const run = runs.value[g].find((r) => rel >= r.start && rel < r.end)
     if (!run) continue
 
     // Серия, начавшаяся выше окна, не должна рисовать подпись под шапкой: её там не видно.
@@ -860,7 +873,7 @@ function cellsAt(index) {
         continued: true,
         hidden: true,
         text: '',
-        inherit: row.kind === 'subtotal' && col < row.level,
+        inherit: row.kind === 'subtotal' && g < row.level,
         toggle: null,
         drillable: false,
         expanded: false
@@ -876,17 +889,17 @@ function cellsAt(index) {
       colspan: 1,
       continued: false,
       // ячейка группы-предка в строке итога: фон и начертание как у обычных строк
-      inherit: row.kind === 'subtotal' && col < row.level,
+      inherit: row.kind === 'subtotal' && g < row.level,
       text: props.cellText(headRow, props.columns[col].field),
       // у детальной строки сворачиваем группу этого уровня, у строки итога — саму группу
       toggle:
         props.collapsible && (headRow.kind === 'detail' || headRow.kind === 'subtotal')
-          ? (headRow.groupPath || []).slice(0, col + 1)
+          ? (headRow.groupPath || []).slice(0, g + 1)
           : null,
       drillable: Boolean(props.drill) && row.kind === 'detail',
         // направление шеврона — всегда по префиксу своей колонки: свёрнутость категории
         // не должна переключать галочку региона
-        expanded: props.expanded.has((headRow.groupPath || []).slice(0, col + 1).join('\u0001'))
+        expanded: props.expanded.has((headRow.groupPath || []).slice(0, g + 1).join('\u0001'))
     })
   }
   return cells

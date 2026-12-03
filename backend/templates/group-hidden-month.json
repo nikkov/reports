@@ -1,0 +1,138 @@
+{
+  "version": 2,
+  "id": "group-hidden-month",
+  "title": "Группировка по скрытому месяцу",
+  "description": "Колонка «Месяц» скрыта, по ней идёт группировка с подытогом. Подпись «Итого за март» должна попасть в колонку «Дата» — первую видимую, а не в скрытую. Количество товара суммируется. По умолчанию — три дня марта: 8,5 тысячи строк на весь месяц печатать не нужно.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-03-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-03",
+      "source": {
+        "kind": "date"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT CASE extract(month FROM s.order_date) WHEN 1 THEN 'январь' WHEN 2 THEN 'февраль' WHEN 3 THEN 'март' ELSE to_char(s.order_date, 'TMMonth') END AS month_name, s.order_date::text AS day, s.qty AS qty FROM reports_examples.sales s WHERE s.order_date >= :from::date AND s.order_date <= :to::date ORDER BY s.order_date"
+    }
+  },
+  "blocks": [
+    {
+      "type": "table",
+      "title": "Продажи по дням с итогом за месяц",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 520,
+      "grandTotal": true,
+      "subtotalLabel": "Итого за {value}",
+      "grandTotalLabel": "Итого за период",
+      "columns": [
+        {
+          "field": "month_name",
+          "title": "Месяц (скрыт)",
+          "group": true,
+          "subtotal": true,
+          "hidden": true,
+          "width": 130,
+          "align": "left"
+        },
+        {
+          "field": "day",
+          "title": "Дата",
+          "type": "date",
+          "format": "date",
+          "width": 160,
+          "align": "left"
+        },
+        {
+          "field": "qty",
+          "title": "Количество товара",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 170,
+          "align": "right"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Две группы: месяц скрыт, дата — вложенная группа",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 420,
+      "grandTotal": true,
+      "subtotalLabel": "Итого за {value}",
+      "grandTotalLabel": "Итого за период",
+      "columns": [
+        {
+          "field": "month_name",
+          "title": "Месяц (скрыт)",
+          "group": true,
+          "subtotal": true,
+          "hidden": true,
+          "width": 130,
+          "align": "left"
+        },
+        {
+          "field": "day",
+          "title": "Дата",
+          "type": "date",
+          "format": "date",
+          "group": true,
+          "subtotal": true,
+          "width": 160,
+          "align": "left"
+        },
+        {
+          "field": "qty",
+          "title": "Количество товара",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 170,
+          "align": "right"
+        }
+      ]
+    }
+  ],
+  "folder": "Группировка",
+  "tags": [
+    "скрытая колонка",
+    "итоги",
+    "тест"
+  ]
+}

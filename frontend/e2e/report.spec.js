@@ -4562,3 +4562,39 @@ test('числа: округление и точность по колонке (
   const pct = second.find((r) => r[0].startsWith('-1e-7'))
   expect(pct.slice(1, 5)).toEqual(['0,0 %', '0,00 %', '0,00' + NBSP + '₽', '0,00'])
 })
+
+test('группировка по скрытому столбцу: итог пишется в первую видимую колонку (ADR-202)', async ({ page }) => {
+  await page.goto('/report.html?report=group-hidden-month')
+  await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible({ timeout: 30000 })
+
+  // скрытая колонка месяца не попадает в шапку
+  const heads = await page.evaluate(() =>
+    [...document.querySelectorAll('.rt')[0].querySelectorAll('thead th')].map((th) => th.innerText.trim())
+  )
+  expect(heads).toEqual(['Дата', 'Количество товара'])
+
+  // значения видимой колонки не «схлопываются» в объединение: дата есть в каждой строке
+  const dates = await page.evaluate(() =>
+    [...document.querySelectorAll('.rt')[0].querySelectorAll('tbody tr.detail')].slice(0, 20).map((tr) => tr.children[0].innerText.trim())
+  )
+  expect(dates.every((d) => /^\d{2}\.\d{2}\.\d{4}$/.test(d))).toBe(true)
+
+  // в конце — подытог «Итого за март» в колонке «Дата» и общий итог
+  await page.evaluate(() => {
+    const rt = document.querySelector('.rt')
+    rt.scrollTop = rt.scrollHeight
+  })
+  await page.waitForTimeout(1200)
+  const tail = await page.evaluate(() =>
+    [...document.querySelectorAll('.rt')[0].querySelectorAll('tbody tr')].slice(-3).map((tr) => ({
+      cls: tr.className,
+      cells: [...tr.children].map((c) => c.innerText.trim())
+    }))
+  )
+  const sub = tail.find((r) => r.cls.includes('subtotal'))
+  const grand = tail.find((r) => r.cls.includes('grandtotal'))
+  expect(sub?.cells[0]).toBe('Итого за март')
+  expect(Number(sub?.cells[1].replace(/\s/g, ''))).toBeGreaterThan(0)
+  expect(grand?.cells[0]).toBe('Итого за период')
+  expect(grand?.cells[1]).toBe(sub?.cells[1])
+})
