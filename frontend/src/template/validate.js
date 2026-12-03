@@ -1008,9 +1008,19 @@ function checkGaugeZones(block, base, errors) {
     }
 
     if (block.type === 'text') {
-      for (const m of block.text.matchAll(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g)) {
+      // {{param}} и {{param | date:DD.MM.YYYY}} — фильтр формата (ADR-204)
+      for (const m of block.text.matchAll(/\{\{\s*([a-z][a-z0-9_]*)\s*(?:\|\s*([^}]*?)\s*)?\}\}/g)) {
         if (!params.some((p) => p.name === m[1])) {
           errors.push({ path: `${base}.text`, message: `в тексте используется необъявленный параметр «${m[1]}»` })
+        }
+        const filter = (m[2] || '').trim()
+        if (!filter) continue
+        const kind = filter.split(':')[0].trim().toLowerCase()
+        if (!['date', 'datetime', 'time', 'long', 'iso'].includes(kind)) {
+          errors.push({
+            path: `${base}.text`,
+            message: `неизвестный формат даты в подстановке: «${kind}» (date, datetime, time, long, iso)`
+          })
         }
       }
       return

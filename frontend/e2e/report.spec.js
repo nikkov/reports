@@ -4610,3 +4610,28 @@ test.describe('админка: проверка длин подписей ито
     await expect(page.getByText('ошибок нет')).toBeVisible({ timeout: 20000 })
   })
 })
+
+test('даты в текстовом блоке: формат по параметру и по строке запроса (ADR-204)', async ({ page, context }) => {
+  await context.addInitScript(() => { window.__printed = 0; window.print = () => { window.__printed++ } })
+  await page.goto('/report.html?report=text-dates')
+  await page.waitForSelector('.rt-table tbody tr', { timeout: 30000 })
+  await page.waitForTimeout(1500)
+
+  const text = await page.evaluate(() => document.querySelector('.blocks')?.innerText || '')
+  expect(text).toContain('Период: с 01.03.2026 по 31.03.2026')
+  expect(text).toContain('Словами: 1 марта 2026 — 31 марта 2026')
+  expect(text).toContain('Машиночитаемо: 2026-03-01 … 2026-03-31')
+  expect(text).toMatch(/Формирование: \d{2}\.\d{2}\.\d{4} \d{2}:\d{2} \(\d{2}\.\d{2}\.\d{2}\)/)
+  expect(text).toContain('День начала: 1 числа, месяц: марта')
+  expect(text).toContain('Последняя продажа периода: 31 марта 2026 (31.03.26)')
+
+  // в печати текст тот же: подстановки не «сбрасываются» в сырые {{ }}
+  await page.getByRole('button', { name: 'Печать / PDF' }).click()
+  await page.waitForFunction(() => window.__printed > 0, null, { timeout: 60000 })
+  await page.emulateMedia({ media: 'print' })
+  await page.waitForTimeout(800)
+  // текстовый блок печатается обычным потоком (не в .rt-print, там только таблица)
+  const printed = await page.evaluate(() => document.body.innerText)
+  expect(printed).toContain('1 марта 2026')
+  expect(printed).not.toContain('{{')
+})

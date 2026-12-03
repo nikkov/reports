@@ -1,0 +1,119 @@
+{
+  "version": 2,
+  "id": "text-dates",
+  "title": "Даты в тексте",
+  "description": "Форматирование дат и времени в текстовом блоке: {{from | date}}, {{from | long}}, {{from | iso}}, {{moment | datetime}}, свой шаблон {{from | date:DD.MM.YY}} и дата из запроса {{data.last_day | long}}.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-03-01",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": {
+        "kind": "date"
+      }
+    },
+    {
+      "name": "moment",
+      "type": "datetime",
+      "label": "Момент формирования",
+      "required": false,
+      "default": "today(*)",
+      "source": {
+        "kind": "datetime"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT s.order_date::text AS day, count(*) AS orders, sum(s.amount) AS amount FROM reports_examples.sales s WHERE s.order_date >= :from::date AND s.order_date <= :to::date GROUP BY 1 ORDER BY 1"
+    },
+    "last": {
+      "connection": "main",
+      "params": {
+        "from": "$from",
+        "to": "$to"
+      },
+      "sql": "SELECT max(s.order_date)::text AS last_day FROM reports_examples.sales s WHERE s.order_date >= :from::date AND s.order_date <= :to::date"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Период: с {{from | date}} по {{to | date}}\nСловами: {{from | long}} — {{to | long}}\nМашиночитаемо: {{from | iso}} … {{to | iso}}\nФормирование: {{moment | datetime}} ({{moment | date:DD.MM.YY}})\nДень начала: {{from | date:D}} числа, месяц: {{from | date:MMMM}}\nПоследняя продажа периода: {{data.last_day | long}} ({{data.last_day | date:DD.MM.YY}})",
+      "dataKey": "last",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Продажи за период",
+      "dataKey": "sales",
+      "span": 12,
+      "height": 360,
+      "columns": [
+        {
+          "field": "day",
+          "title": "Дата",
+          "type": "date",
+          "format": "date",
+          "width": 140,
+          "align": "left"
+        },
+        {
+          "field": "orders",
+          "title": "Заказов",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 120,
+          "align": "right"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма, руб.",
+          "type": "int",
+          "aggregate": "sum",
+          "format": "number",
+          "width": 150,
+          "align": "right"
+        }
+      ]
+    }
+  ],
+  "folder": "Оформление",
+  "tags": [
+    "даты",
+    "текст",
+    "тест"
+  ]
+}

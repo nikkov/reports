@@ -1786,7 +1786,38 @@ ValidationResult validateTemplateJson(const Json::Value &root,
                 for (std::size_t pos = 0; (pos = text.find("{{", pos)) != std::string::npos;) {
                     const std::size_t end = text.find("}}", pos);
                     if (end == std::string::npos) break;
-                    std::string name = text.substr(pos + 2, end - pos - 2);
+                    std::string expr = text.substr(pos + 2, end - pos - 2);
+                    // Фильтр формата отделяется «|»: {{from | date:DD.MM.YYYY}} (ADR-204)
+                    std::string filter;
+                    const auto bar = expr.find('|');
+                    if (bar != std::string::npos) {
+                        filter = expr.substr(bar + 1);
+                        expr = expr.substr(0, bar);
+                    }
+                    if (!filter.empty()) {
+                        std::string kind = filter;
+                        const auto colon = kind.find(':');
+                        const std::string pattern = colon == std::string::npos ? "" : kind.substr(colon + 1);
+                        if (colon != std::string::npos) kind = kind.substr(0, colon);
+                        kind.erase(std::remove_if(kind.begin(), kind.end(),
+                                                  [](unsigned char c) { return std::isspace(c) != 0; }),
+                                   kind.end());
+                        const bool known = kind == "date" || kind == "datetime" || kind == "time" ||
+                                           kind == "long" || kind == "iso";
+                        if (!known) {
+                            addError(r, base + ".text",
+                                     "неизвестный формат даты в подстановке: «" + kind +
+                                         "» (date, datetime, time, long, iso)");
+                        } else if (kind == "date" || kind == "datetime") {
+                            // свой паттерн после «:» — проверяем, что в нём есть токен даты
+                            if (!pattern.empty() && pattern.find_first_of("YMDHms") == std::string::npos) {
+                                addWarning(r, base + ".text",
+                                           "в шаблоне даты нет токенов (YYYY, MM, DD, HH, mm): подстановка "
+                                           "останется текстом");
+                            }
+                        }
+                    }
+                    std::string name = expr;
                     name.erase(std::remove_if(name.begin(), name.end(),
                                               [](unsigned char c) { return std::isspace(c) != 0; }),
                                name.end());

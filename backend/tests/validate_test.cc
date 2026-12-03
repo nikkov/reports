@@ -251,3 +251,27 @@ TEST_CASE("валидатор: длина подписей итогов счит
     tpl["blocks"][0]["subtotalLabel"] = edge + "{value}";
     REQUIRE(rep::validateTemplateJson(tpl, "").errors.empty());
 }
+
+TEST_CASE("валидатор: формат даты в тексте ({{param | date}}) — ADR-204") {
+    auto tpl = minimal();
+    tpl["params"] = Json::Value(Json::arrayValue);
+    tpl["blocks"][0] = parse(R"json({"type":"text","text":"Период: {{from | date}} — {{to | date:DD.MM.YY}}, начало {{from | long}}"})json");
+    // параметры не объявлены — валидатор должен ругаться именно на них, а не на фильтр
+    tpl["params"].append(parse(R"json({"name":"from","type":"date","label":"с","source":{"kind":"date"}})json"));
+    tpl["params"].append(parse(R"json({"name":"to","type":"date","label":"по","source":{"kind":"date"}})json"));
+
+    const auto ok = rep::validateTemplateJson(tpl, "");
+    REQUIRE(ok.errors.empty());
+
+    // неизвестный формат — ошибка
+    tpl["blocks"][0]["text"] = "Период: {{from | week}}";
+    const auto bad = rep::validateTemplateJson(tpl, "");
+    REQUIRE(!bad.ok());
+    REQUIRE(errorPaths(bad).count("blocks.0.text") == 1);
+
+    // {{data.<колонка> | date}} не требует объявленного параметра
+    tpl["blocks"][0]["text"] = "День: {{data.day | long}}";
+    tpl["blocks"][0]["dataKey"] = "sales";
+    const auto dataRef = rep::validateTemplateJson(tpl, "");
+    REQUIRE(dataRef.errors.empty());
+}
