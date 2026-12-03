@@ -473,3 +473,40 @@ describe('публичный отчёт (ADR-103)', () => {
     expect(res.warnings.filter((w) => w.path === 'accessRoles')).toEqual([])
   })
 })
+
+describe('ADR-203: длина подписей итогов в символах', () => {
+  const withLabels = (sub, grand) => {
+    const tpl = base()
+    tpl.blocks[1].subtotalLabel = sub
+    tpl.blocks[1].grandTotalLabel = grand
+    return validateTemplate(tpl)
+  }
+
+  it('кириллическая подпись 73 символа — не превышение', () => {
+    const r = withLabels(
+      'Итого по категории: {value} — подпись в две строки для проверки вертикали',
+      'Всего за период — тоже в две строки для проверки'
+    )
+    expect(r.errors).toEqual([])
+    // предупреждения о самой подписи нет (предупреждение про версию 1 → 2 не в счёт)
+    expect(r.warnings.filter((w) => /subtotal|grandTotal/.test(w.path))).toEqual([])
+  })
+
+  it('больше 200 символов — ошибка, 197 — можно', () => {
+    const long = 'я'.repeat(201)
+    expect(withLabels(long, 'Итог').errors.some((e) => e.path.endsWith('.subtotalLabel'))).toBe(true)
+    expect(withLabels('я'.repeat(190) + '{value}', 'Итог').errors).toEqual([])
+  })
+
+  it('длинная подпись (110 символов) — предупреждение без ошибки', () => {
+    const r = withLabels('я'.repeat(110) + '{value}', 'Итог')
+    expect(r.errors).toEqual([])
+    expect(r.warnings.some((w) => w.path.endsWith('.subtotalLabel'))).toBe(true)
+  })
+
+  it('aggregateText до 200 символов', () => {
+    const tpl = base()
+    tpl.blocks[1].columns[2] = { field: 'amount', title: 'Сумма', aggregate: 'sum', aggregateText: 'я'.repeat(150) }
+    expect(validateTemplate(tpl).errors.filter((e) => e.message.includes('aggregateText'))).toEqual([])
+  })
+})

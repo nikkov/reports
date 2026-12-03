@@ -712,14 +712,14 @@ export default {
         "aggregateText": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 60,
-          "description": "текст в строках итогов вместо суммы; {value} — значение группы (ADR-190)"
+          "maxLength": 200,
+          "description": "текст в строках итогов вместо суммы; {value} — значение группы (ADR-190); до 200 символов (ADR-203)"
         },
         "aggregate_text": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 60,
-          "description": "синоним aggregateText (ADR-190)"
+          "maxLength": 200,
+          "description": "синоним aggregateText (ADR-190); до 200 символов (ADR-203)"
         },
         "expression": {
           "type": "string",
@@ -857,13 +857,13 @@ export default {
         "grandTotalLabel": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 60,
-          "description": "название строки общего итога (по умолчанию «ИТОГО») — ADR-188"
+          "maxLength": 200,
+          "description": "название строки общего итога (по умолчанию «ИТОГО») — ADR-188; до 200 символов (ADR-203)"
         },
         "subtotalLabel": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 80,
+          "maxLength": 200,
           "description": "название строки подытога; {value} заменяется значением группы (по умолчанию «Итого {value}») — ADR-188"
         },
         "sort": {

@@ -18,6 +18,16 @@ namespace rep {
 static constexpr int kMaxJoinDepth = 8;
 namespace {
 
+// Длина в символах UTF-8, а не в байтах: «Итого за март» — это 13 символов, хотя байтов 24.
+// Раньше текстовые лимиты считали байты, и кириллическая подпись упиралась в предел вдвое раньше (ADR-203)
+std::size_t utf8Length(const std::string &s) {
+    std::size_t count = 0;
+    for (unsigned char c : s) {
+        if ((c & 0xC0) != 0x80) ++count; // байт-продолжение 10xxxxxx не открывает символ
+    }
+    return count;
+}
+
 bool isParamName(const std::string &s) {
     if (s.empty() || !std::islower(static_cast<unsigned char>(s[0]))) return false;
     for (char c : s) {
@@ -220,8 +230,8 @@ void checkTableBlock(ValidationResult &r,
                                                                        : asString(col["aggregate_text"]);
                 if (text.empty()) {
                     addError(r, cpath, "aggregateText не может быть пустым");
-                } else if (text.size() > 60) {
-                    addError(r, cpath, "aggregateText: не длиннее 60 символов");
+                } else if (utf8Length(text) > 200) {
+                    addError(r, cpath, "aggregateText: не длиннее 200 символов");
                 }
                 if (group || col["subtotal"].asBool()) {
                     addError(r, cpath,
@@ -1655,7 +1665,7 @@ ValidationResult validateTemplateJson(const Json::Value &root,
                 const std::string alt = asString(block["alt"]);
                 if (alt.empty()) {
                     addError(r, base + ".alt", "alt обязателен: текст для незрячих");
-                } else if (alt.size() > 200) {
+                } else if (utf8Length(alt) > 200) {
                     addError(r, base + ".alt", "alt: не длиннее 200 символов");
                 }
                 if (block.isMember("height") && !block["height"].isNull()) {
@@ -1850,19 +1860,25 @@ ValidationResult validateTemplateJson(const Json::Value &root,
                     const std::string v = asString(block["grandTotalLabel"]);
                     if (v.empty()) {
                         addError(r, base + ".grandTotalLabel", "название итога не может быть пустым");
-                    } else if (v.size() > 60) {
-                        addError(r, base + ".grandTotalLabel", "название итога: не длиннее 60 символов");
+                    } else if (utf8Length(v) > 200) {
+                        addError(r, base + ".grandTotalLabel", "название итога: не длиннее 200 символов");
+                    } else if (utf8Length(v) > 80) {
+                        addWarning(r, base + ".grandTotalLabel",
+                                   "длинное название итога: не поместится в ячейку без переноса (wrap)");
                     }
                 }
                 if (block.isMember("subtotalLabel") && !block["subtotalLabel"].isNull()) {
                     const std::string v = asString(block["subtotalLabel"]);
                     if (v.empty()) {
                         addError(r, base + ".subtotalLabel", "название подытога не может быть пустым");
-                    } else if (v.size() > 80) {
-                        addError(r, base + ".subtotalLabel", "название подытога: не длиннее 80 символов");
+                    } else if (utf8Length(v) > 200) {
+                        addError(r, base + ".subtotalLabel", "название подытога: не длиннее 200 символов");
                     } else if (v.find("{value}") == std::string::npos) {
                         addWarning(r, base + ".subtotalLabel",
                                    "в подписи нет {value}: значение группы будет добавлено в конец");
+                    } else if (utf8Length(v) > 80) {
+                        addWarning(r, base + ".subtotalLabel",
+                                   "длинное название подытога: не поместится в ячейку без переноса (wrap)");
                     }
                 }
                 // Сортировка таблицы (ADR-183): поле данных или заголовок вычисляемой колонки

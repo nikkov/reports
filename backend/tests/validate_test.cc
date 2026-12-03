@@ -216,3 +216,38 @@ TEST_CASE("isReadOnlySql: литералы и кавычки не дают ло�
     CHECK_FALSE(rep::isReadOnlySql("SELECT 'unterminated", err));
     CHECK_FALSE(rep::isReadOnlySql("SELECT 1 -- comment", err));
 }
+
+TEST_CASE("валидатор: длина подписей итогов считается в символах, а не в байтах (ADR-203)") {
+    auto tpl = minimal();
+    tpl["blocks"][0]["subtotalLabel"] = "Итого по категории: {value} — подпись в две строки для проверки вертикали";
+    tpl["blocks"][0]["grandTotalLabel"] = "Всего за период — тоже в две строки для проверки";
+    // 73 и 48 символов: в байтах это 146 и 90 — раньше валидатор считал их превышением
+    const auto ok = rep::validateTemplateJson(tpl, "");
+    REQUIRE(ok.errors.empty());
+
+    // 73 и 48 символов — не длинные: ни ошибок, ни предупреждений
+    REQUIRE(ok.warnings.empty());
+
+    // длинная подпись (120 символов) — предупреждение, но не ошибка
+    std::string warnLabel;
+    for (int i = 0; i < 110; ++i) warnLabel += "я";
+    tpl["blocks"][0]["subtotalLabel"] = warnLabel + "{value}";
+    const auto warned = rep::validateTemplateJson(tpl, "");
+    REQUIRE(warned.errors.empty());
+    REQUIRE(!warned.warnings.empty());
+    tpl["blocks"][0]["subtotalLabel"] = "Итого по категории: {value} — подпись в две строки для проверки вертикали";
+
+    // настоящий предел — 200 символов
+    std::string longLabel;
+    for (int i = 0; i < 201; ++i) longLabel += "я";
+    tpl["blocks"][0]["subtotalLabel"] = longLabel;
+    const auto bad = rep::validateTemplateJson(tpl, "");
+    REQUIRE(!bad.ok());
+    REQUIRE(errorPaths(bad).count("blocks.0.subtotalLabel") == 1);
+
+    // 197 символов (190 «я» + "{value}") — ещё можно
+    std::string edge;
+    for (int i = 0; i < 190; ++i) edge += "я";
+    tpl["blocks"][0]["subtotalLabel"] = edge + "{value}";
+    REQUIRE(rep::validateTemplateJson(tpl, "").errors.empty());
+}

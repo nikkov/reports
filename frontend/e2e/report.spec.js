@@ -4598,3 +4598,15 @@ test('группировка по скрытому столбцу: итог пи
   expect(grand?.cells[0]).toBe('Итого за период')
   expect(grand?.cells[1]).toBe(sub?.cells[1])
 })
+
+test.describe('админка: проверка длин подписей итогов (ADR-203)', () => {
+  test.use({ storageState: '.auth/admin.json' })
+  test('кириллические подписи align-check не дают ошибок', async ({ page }) => {
+    await page.goto('/admin.html')
+    await expect(page.getByRole('button', { name: 'Изменить' }).first()).toBeVisible({ timeout: 30000 })
+    await page.getByRole('button', { name: 'Изменить' }).first().click()
+    await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+    // сервер считал байты: подпись «Итого по категории: …» из 73 символов упиралась в 80-байтовый предел
+    await expect(page.getByText('ошибок нет')).toBeVisible({ timeout: 20000 })
+  })
+})

@@ -1056,16 +1056,34 @@ function checkGaugeZones(block, base, errors) {
         }
       }
       // Названия строк итогов (ADR-188): пустые не допускаются, в подытоге полезно {value}
-      if (block.grandTotalLabel !== undefined && !String(block.grandTotalLabel).trim()) {
-        errors.push({ path: `${base}.grandTotalLabel`, message: 'название итога не может быть пустым' })
+      if (block.grandTotalLabel !== undefined) {
+        const label = String(block.grandTotalLabel)
+        if (!label.trim()) {
+          errors.push({ path: `${base}.grandTotalLabel`, message: 'название итога не может быть пустым' })
+        } else if (label.length > 200) {
+          errors.push({ path: `${base}.grandTotalLabel`, message: 'название итога: не длиннее 200 символов' })
+        } else if (label.length > 80) {
+          warnings.push({
+            path: `${base}.grandTotalLabel`,
+            message: 'длинное название итога: не поместится в ячейку без переноса (wrap)'
+          })
+        }
       }
       if (block.subtotalLabel !== undefined) {
-        if (!String(block.subtotalLabel).trim()) {
+        const label = String(block.subtotalLabel)
+        if (!label.trim()) {
           errors.push({ path: `${base}.subtotalLabel`, message: 'название подытога не может быть пустым' })
-        } else if (!String(block.subtotalLabel).includes('{value}')) {
+        } else if (label.length > 200) {
+          errors.push({ path: `${base}.subtotalLabel`, message: 'название подытога: не длиннее 200 символов' })
+        } else if (!label.includes('{value}')) {
           warnings.push({
             path: `${base}.subtotalLabel`,
             message: 'в подписи нет {value}: значение группы будет добавлено в конец'
+          })
+        } else if (label.length > 80) {
+          warnings.push({
+            path: `${base}.subtotalLabel`,
+            message: 'длинное название подытога: не поместится в ячейку без переноса (wrap)'
           })
         }
       }
@@ -1181,8 +1199,10 @@ function checkGaugeZones(block, base, errors) {
           const text = String(aggText)
           if (!text.trim()) {
             errors.push({ path: cpath, message: 'aggregateText не может быть пустым' })
-          } else if (text.length > 60) {
-            errors.push({ path: cpath, message: 'aggregateText: не длиннее 60 символов' })
+          } else if (text.length > 200) {
+            // 200 символов, а не 60: подпись с переносом (ADR-199) бывает длинной,
+            // а сервер раньше считал ещё и байты, поэтому кириллица упиралась вдвое раньше (ADR-203)
+            errors.push({ path: cpath, message: 'aggregateText: не длиннее 200 символов' })
           }
           if (col.group || col.subtotal) {
             errors.push({
