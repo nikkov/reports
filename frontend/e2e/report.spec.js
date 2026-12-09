@@ -96,6 +96,130 @@ test('сгруппированный отчёт: подписи групп и о
   expect(merges).toBeGreaterThan(0)
 })
 
+test('группа из пары колонок: одна группа и один подытог (ADR-212)', async ({ page, request }) => {
+  const id = 'group-combo-e2e'
+  const body = {
+    version: 2,
+    id,
+    title: 'Пара колонок',
+    params: [],
+    datasets: {
+      d: {
+        connection: 'main',
+        sql: "SELECT region, category, amount FROM (VALUES ('Восток', 'Одежда', 10), ('Восток', 'Одежда', 12), ('Восток', 'Обувь', 15), ('Юг', 'Обувь', 30)) AS t(region, category, amount)"
+      }
+    },
+    connections: {
+      main: {
+        kind: 'postgres',
+        host: '${PGHOST}',
+        port: '${PGPORT}',
+        database: '${PGDATABASE}',
+        user: '${REP_RO_DB_USER}',
+        passwordEnv: 'REP_RO_DB_PASSWORD',
+        schema: 'reports_examples',
+        sslmode: 'prefer'
+      }
+    },
+    blocks: [
+      {
+        type: 'table',
+        dataKey: 'd',
+        columns: [
+          { field: 'region', title: 'Регион', group: true, subtotal: true },
+          { field: 'category', title: 'Категория', group: true, groupTogether: true },
+          { field: 'amount', title: 'Сумма', aggregate: 'sum' }
+        ]
+      }
+    ],
+    tags: [],
+    accessRoles: []
+  }
+  await request.delete(`/api/reports/${id}`)
+  expect((await request.post('/api/reports', { data: { id, body } })).ok()).toBeTruthy()
+  await page.goto(`/report.html?report=${id}`)
+  await expect(page.locator('.meta')).toContainText('строк')
+
+  const rows = page.locator('.rt-table tbody tr:not(.spacer)')
+  await expect(rows.nth(2)).toHaveClass(/subtotal/)
+  await expect(rows.nth(2).locator('td').nth(0)).toContainText('Итого Восток')
+  await expect(rows.nth(2).locator('td').nth(1)).toContainText('Одежда')
+
+  // Регион объединён только на свою пару (2 строки), а не на все строки Востока (3)
+  const spans = await page.locator('.rt-table tbody td[rowspan]').evaluateAll((els) =>
+    els.map((el) => ({ text: el.textContent.replace(/[▾▸]/g, '').trim(), span: Number(el.getAttribute('rowspan')) }))
+  )
+  expect(spans.find((s) => s.text === 'Восток')?.span).toBe(2)
+  expect(spans.find((s) => s.text === 'Одежда')?.span).toBe(2)
+  expect(spans.some((s) => s.span >= 3)).toBe(false)
+
+  await request.delete(`/api/reports/${id}`)
+})
+
+test('серверная агрегация: детали пары грузятся по обоим полям (ADR-212)', async ({ page, request }) => {
+  const id = 'group-combo-agg-e2e'
+  const body = {
+    version: 2,
+    id,
+    title: 'Пара + серверная агрегация',
+    params: [],
+    datasets: {
+      d: {
+        connection: 'main',
+        sql: "SELECT region, category, amount FROM (VALUES ('Восток', 'Одежда', 10), ('Восток', 'Одежда', 12), ('Восток', 'Обувь', 15), ('Юг', 'Обувь', 30)) AS t(region, category, amount)"
+      }
+    },
+    connections: {
+      main: {
+        kind: 'postgres',
+        host: '${PGHOST}',
+        port: '${PGPORT}',
+        database: '${PGDATABASE}',
+        user: '${REP_RO_DB_USER}',
+        passwordEnv: 'REP_RO_DB_PASSWORD',
+        schema: 'reports_examples',
+        sslmode: 'prefer'
+      }
+    },
+    blocks: [
+      {
+        type: 'table',
+        dataKey: 'd',
+        aggregate: { groupBy: ['region', 'category'], measures: [{ field: 'amount', agg: 'sum' }] },
+        columns: [
+          { field: 'region', title: 'Регион', group: true, subtotal: true },
+          { field: 'category', title: 'Категория', group: true, groupTogether: true },
+          { field: 'amount', title: 'Сумма', aggregate: 'sum' }
+        ]
+      }
+    ],
+    tags: [],
+    accessRoles: []
+  }
+  await request.delete(`/api/reports/${id}`)
+  expect((await request.post('/api/reports', { data: { id, body } })).ok()).toBeTruthy()
+  await page.goto(`/report.html?report=${id}`)
+  await expect(page.locator('.meta')).toContainText('строк')
+
+  // группы серверной агрегации стартуют свёрнутыми: раскрываем пару Восток/Одежда
+  const pair = page.locator('.rt-table tbody tr.subtotal').filter({ hasText: 'Одежда' }).first()
+  await pair.locator('.chev').first().click()
+  await expect(page.locator('.rt-table tbody tr.detail')).toHaveCount(2)
+  const amounts = await page.locator('.rt-table tbody tr.detail td').allTextContents()
+  expect(amounts.join(' ')).toMatch(/10/)
+  expect(amounts.join(' ')).toMatch(/12/)
+
+  await request.delete(`/api/reports/${id}`)
+})
+
+test('пример group-combo: пара значений как группа', async ({ page }) => {
+  await page.goto('/report.html?report=group-combo&from=2026-01-01&to=2026-03-31')
+  await expect(page.locator('.meta')).toContainText('строк')
+  await expect(page.locator('.rt-table')).toContainText('Итого')
+  const merges = await page.locator('.rt-table td[rowspan]').count()
+  expect(merges).toBeGreaterThan(0)
+})
+
 test('многоуровневый заголовок: группа «Финансы» на две колонки', async ({ page }) => {
   await page.goto(`${BASE}&from=2026-03-01&to=2026-03-10`)
   const group = page.locator('.rt-table thead th[colspan="2"]')

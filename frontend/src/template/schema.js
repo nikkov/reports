@@ -689,6 +689,10 @@ export default {
         "group": {
           "type": "boolean"
         },
+        "groupTogether": {
+          "type": "boolean",
+          "description": "войти в группу предыдущей групповой колонки: пара значений образует один уровень (ADR-212)"
+        },
         "subtotal": {
           "type": "boolean"
         },

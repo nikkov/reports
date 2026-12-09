@@ -499,6 +499,26 @@ const item = (name, value) => ({
   disabled: null
 })
 
+function leafColumns(template) {
+  const out = []
+  const walk = (columns) => {
+    for (const col of columns || []) {
+      if (Array.isArray(col && col.children)) walk(col.children)
+      else if (col && col.field) out.push(col)
+    }
+  }
+  for (const block of template.blocks || []) {
+    if (block && Array.isArray(block.columns)) walk(block.columns)
+  }
+  return out
+}
+
+function hasPreviousGroupColumn(template, field) {
+  const cols = leafColumns(template)
+  const at = cols.findIndex((c) => c.field === field)
+  return at > 0 && cols.slice(0, at).some((c) => c.group)
+}
+
 function tableColumnFields(template) {
   const fields = []
   for (const block of template.blocks || []) {
@@ -618,6 +638,9 @@ export function propertyItems(context, template = {}) {
   else if (context.defKey === 'column') {
     catalog = Array.isArray(context.object && context.object.children) ? {} : { ...COLUMN_PROPERTIES }
     if (context.object && context.object.group !== true) delete catalog.subtotal
+    if (context.object && context.object.group === true && hasPreviousGroupColumn(template, context.object.field)) {
+      catalog.groupTogether = true
+    }
   } else if (['textBlock', 'tableBlock', 'chartBlock', 'kpiBlock', 'legendBlock', 'imageBlock'].includes(context.defKey)) {
     catalog = blockItems({ ...context, object: { ...context.object, type: context.defKey.replace('Block', '') } }, template)
   } else if (context.defKey === 'param') {

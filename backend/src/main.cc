@@ -2448,15 +2448,40 @@ int main() {
             int offset = (*body).get("offset", 0).asInt();
             if (offset < 0) offset = 0;
 
+            // Фильтр группы: одна колонка (field/value) или все колонки уровня при
+            // groupTogether (filters: {region: ..., category: ...}) — ADR-212.
+            std::vector<std::pair<std::string, Json::Value>> filters;
+            const Json::Value &filtersSpec = (*body)["filters"];
+            if (filtersSpec.isObject()) {
+                for (auto it = filtersSpec.begin(); it != filtersSpec.end(); ++it) {
+                    if (!rep::validIdentifier(it.name())) {
+                        sendError(cb, k422UnprocessableEntity, "INVALID_PARAMS",
+                                  "поле фильтра группы должно быть идентификатором");
+                        return;
+                    }
+                    if (!(it->isNull() || it->isString() || it->isInt64() || it->isUInt64() || it->isDouble() ||
+                          it->isBool())) {
+                        sendError(cb, k422UnprocessableEntity, "INVALID_PARAMS",
+                                  "значение фильтра группы — строка, число, bool или null");
+                        return;
+                    }
+                    filters.emplace_back(it.name(), *it);
+                }
+            }
+            if (filters.empty()) filters.emplace_back(field, (*body)["value"]);
+
             std::vector<std::string> values = query.values;
-            std::string sql = "SELECT count(*) OVER () AS __group_total, d.* FROM (" + query.sql + ") AS d WHERE d." +
-                              field;
-            const Json::Value &value = (*body)["value"];
-            if (value.isNull() || !value.isString()) {
-                sql += " IS NULL";
-            } else {
-                values.push_back(value.asString());
-                sql += " = $" + std::to_string(values.size());
+            std::string sql = "SELECT count(*) OVER () AS __group_total, d.* FROM (" + query.sql + ") AS d WHERE ";
+            for (std::size_t f = 0; f < filters.size(); ++f) {
+                if (f > 0) sql += " AND ";
+                sql += "d." + filters[f].first;
+                const Json::Value &value = filters[f].second;
+                if (value.isNull()) {
+                    sql += " IS NULL";
+                } else {
+                    values.push_back(value.asString());
+                    sql += " = $" + std::to_string(values.size());
+                }
             }
             // Порядок деталей (ADR-71): шаблон задаёт detailOrder — тогда строки идут
             // по делу (дата, сумма), а не по тексту. Без него порядок берётся из набора,
@@ -2490,28 +2515,40 @@ int main() {
             }
             // join/rest-набор (ADR-104): фильтр по группе и страница — в памяти
             if (datasetKind != "sql") {
-                const Json::Value groupValue = (*body)["value"];
                 std::vector<std::pair<std::string, std::string>> orderCopy = order;
                 fetchDatasetRows(
                     *snapshot, datasetKey, bag, dataDb, connRegistry, restCache, maxRows,
-                    [cb, field, groupValue, limit, offset, orderCopy](const rep::DatasetRows &rows) {
-                        int colIdx = -1;
-                        for (size_t i = 0; i < rows.columns.size(); ++i) {
-                            if (rows.columns[i].name == field) colIdx = static_cast<int>(i);
+                    [cb, filters, limit, offset, orderCopy](const rep::DatasetRows &rows) {
+                        std::vector<int> filterCols;
+                        for (const auto &f : filters) {
+                            int idx = -1;
+                            for (size_t i = 0; i < rows.columns.size(); ++i) {
+                                if (rows.columns[i].name == f.first) idx = static_cast<int>(i);
+                            }
+                            if (idx < 0) {
+                                sendError(cb, k422UnprocessableEntity, "INVALID_PARAMS",
+                                          "в наборе нет колонки '" + f.first + "'");
+                                return;
+                            }
+                            filterCols.push_back(idx);
                         }
-                        if (colIdx < 0) {
-                            sendError(cb, k422UnprocessableEntity, "INVALID_PARAMS",
-                                      "в наборе нет колонки '" + field + "'");
-                            return;
-                        }
-                        const bool wantNull = groupValue.isNull() || !groupValue.isString();
-                        const std::string want = groupValue.isString() ? groupValue.asString() : std::string();
+                        const auto matchesFilters = [&](const std::vector<std::string> &r) {
+                            for (size_t f = 0; f < filters.size(); ++f) {
+                                const std::string v = static_cast<size_t>(filterCols[f]) < r.size()
+                                                          ? r[static_cast<size_t>(filterCols[f])]
+                                                          : std::string();
+                                const Json::Value &want = filters[f].second;
+                                if (want.isNull()) {
+                                    if (!v.empty()) return false;
+                                } else if (v != want.asString()) {
+                                    return false;
+                                }
+                            }
+                            return true;
+                        };
                         std::vector<std::vector<std::string>> matched;
                         for (const auto &r : rows.rows) {
-                            const std::string v = static_cast<size_t>(colIdx) < r.size()
-                                                      ? r[static_cast<size_t>(colIdx)]
-                                                      : std::string();
-                            if (wantNull ? v.empty() : v == want) matched.push_back(r);
+                            if (matchesFilters(r)) matched.push_back(r);
                         }
                         // detailOrder шаблона (ADR-71): устойчивая сортировка по заданным полям
                         for (auto it = orderCopy.rbegin(); it != orderCopy.rend(); ++it) {
@@ -3050,7 +3087,7 @@ int main() {
             bool percent = false;      // процент: значение × 100 и « %»
         };
         std::vector<Leaf> leaves;
-        std::vector<std::size_t> groupColumns;
+        std::vector<std::vector<std::size_t>> groupLevels;
         std::vector<int> subtotalLevels;
         std::function<void(const Json::Value &)> walk = [&](const Json::Value &col) {
             // скрытая колонка (ADR-158) не попадает на экран и в файл. Если она групповая —
@@ -3087,8 +3124,17 @@ int main() {
                 if (percent) numFmt += "%";
             }
             if (col["group"].asBool()) {
-                if (col["subtotal"].asBool()) subtotalLevels.push_back(static_cast<int>(groupColumns.size()));
-                groupColumns.push_back(leaves.size());
+                // groupTogether добавляет колонку в текущий уровень: пара значений — одна
+                // группа (ADR-212); обычная группа открывает новый уровень.
+                const bool together = col["groupTogether"].asBool() && !groupLevels.empty();
+                if (together) groupLevels.back().push_back(leaves.size());
+                else groupLevels.push_back({leaves.size()});
+                if (col["subtotal"].asBool()) {
+                    const int level = static_cast<int>(groupLevels.size()) - 1;
+                    if (std::find(subtotalLevels.begin(), subtotalLevels.end(), level) == subtotalLevels.end()) {
+                        subtotalLevels.push_back(level);
+                    }
+                }
             }
             leaves.push_back({col.get("field", "").asString(), col.get("title", "").asString(), numeric, numFmt,
                               aggregated, aggregateText, hiddenCol, col["wrap"].asBool(), decimals, percent});
@@ -3110,7 +3156,7 @@ int main() {
             const std::string dsKey = rds.key;
             fetchDatasetRows(
                 *snapshot, dsKey, bag, dataDb, connRegistry, restCache, maxRows,
-                [done, leaves, bag, sheetTitle, groupColumns, subtotalLevels, grandLabelText, subtotalLabelText, grandTotal,
+                [done, leaves, bag, sheetTitle, groupLevels, subtotalLevels, grandLabelText, subtotalLabelText, grandTotal,
                  collapsible, reportId](const rep::DatasetRows &rows) {
                     std::fprintf(stderr, "export: %s — rows %zu, leaves %zu, cols %zu\n", reportId.c_str(),
                                  rows.rows.size(), leaves.size(), rows.columns.size());
@@ -3133,9 +3179,9 @@ int main() {
                         }
                         sheet.rows.push_back(std::move(values));
                     }
-                    if (!(groupColumns.empty() && !grandTotal)) {
+                    if (!(groupLevels.empty() && !grandTotal)) {
                         rep::GroupLayout layout;
-                        layout.groupColumns = groupColumns;
+                        layout.groupLevels = groupLevels;
                         layout.subtotalLevels = subtotalLevels;
                         layout.grandTotal = grandTotal;
                         layout.collapsible = collapsible;
@@ -3182,7 +3228,7 @@ int main() {
         static const std::map<std::string, std::string> noDeclared;
         runQuery(
             sheetClient, finalSql, query.values,
-            [done, leaves, bag, sheetTitle, groupColumns, subtotalLevels, grandLabelText, subtotalLabelText,
+            [done, leaves, bag, sheetTitle, groupLevels, subtotalLevels, grandLabelText, subtotalLabelText,
              grandTotal, collapsible](const orm::Result &res) {
                 const auto ncols = static_cast<size_t>(res.columns());
                 std::vector<std::string> names;
@@ -3219,12 +3265,12 @@ int main() {
                     }
                     sheet.rows.push_back(values);
                 }
-                if (groupColumns.empty() && !grandTotal) {
+                if (groupLevels.empty() && !grandTotal) {
                     done(200, "", sheet, "");
                     return;
                 }
                 rep::GroupLayout layout;
-                layout.groupColumns = groupColumns;
+                layout.groupLevels = groupLevels;
                 layout.subtotalLevels = subtotalLevels;
                 layout.grandTotal = grandTotal;
                 layout.collapsible = collapsible;

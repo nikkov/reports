@@ -138,6 +138,8 @@ export const api = {
         params,
         field: spec.field,
         value: spec.value === undefined ? null : spec.value,
+        // пара groupTogether: фильтр по всем полям уровня (ADR-212)
+        ...(spec.filters && Object.keys(spec.filters).length ? { filters: spec.filters } : {}),
         ...(spec.dataset ? { dataset: spec.dataset } : {}),
         ...(spec.draft ? { draft: true } : {}),
         ...(spec.limit ? { limit: spec.limit } : {}),

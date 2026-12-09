@@ -274,3 +274,54 @@ describe('buildTableModel: плоская таблица без группиро
     expect(buildTableModel([], flatColumns, { grandTotal: false }).rows).toHaveLength(0)
   })
 })
+
+describe('buildTableModel: пара колонок — одна группа (groupTogether, ADR-212)', () => {
+  const columns = [
+    { field: 'region', title: 'Регион', group: true, subtotal: true },
+    { field: 'category', title: 'Категория', group: true, groupTogether: true },
+    { field: 'amount', title: 'Сумма', aggregate: 'sum' }
+  ]
+  const rows = [
+    { region: 'Восток', category: 'Одежда', amount: 10 },
+    { region: 'Восток', category: 'Одежда', amount: 12 },
+    { region: 'Восток', category: 'Обувь', amount: 15 },
+    { region: 'Юг', category: 'Обувь', amount: 30 }
+  ]
+
+  it('уровень один: подытог на пару, значения пары в своих колонках', () => {
+    const m = buildTableModel(rows, columns, { grandTotal: true })
+    expect(m.groupLevels).toEqual([['region', 'category']])
+    expect(m.groupFields).toEqual(['region', 'category'])
+    expect(m.rows.map((r) => r.kind)).toEqual([
+      'detail', 'detail', 'subtotal', 'detail', 'subtotal', 'detail', 'subtotal', 'grandtotal'
+    ])
+    const first = m.rows[2]
+    expect(first.values[0]).toBe('Итого Восток')
+    expect(first.values[1]).toBe('Одежда')
+    expect(first.values[2]).toBe(22)
+    expect(m.rows[4].values[1]).toBe('Обувь')
+    expect(m.rows.at(-1).values[0]).toBe('ИТОГО')
+    expect(m.rows.at(-1).values[2]).toBe(67)
+  })
+
+  it('обе колонки объединяются на строки пары, регион не тянется на соседнюю категорию', () => {
+    const m = buildTableModel(rows, columns, { grandTotal: true })
+    const merge = (col, row) => m.merges.find((x) => x.col === col && x.row === row)
+    expect(merge(0, 0)).toMatchObject({ rowspan: 2 })
+    expect(merge(1, 0)).toMatchObject({ rowspan: 2 })
+    // подытог пары не входит в объединение её колонок — подпись видна
+    expect(m.merges.some((x) => x.col === 0 && x.row === 0 && x.rowspan > 2)).toBe(false)
+    // у второй пары Востока нет объединения региона с первой парой
+    expect(m.merges.some((x) => x.col === 0 && x.row === 3)).toBe(false)
+  })
+
+  it('свёрнутая пара показывает свой подытог', () => {
+    const m = buildTableModel(rows, columns, {
+      grandTotal: true,
+      collapsed: new Set(['Восток\u0002Одежда'])
+    })
+    expect(m.rows.map((r) => r.kind)).toEqual(['subtotal', 'detail', 'subtotal', 'detail', 'subtotal', 'grandtotal'])
+    expect(m.rows[0].values[0]).toBe('Итого Восток')
+    expect(m.rows[0].values[1]).toBe('Одежда')
+  })
+})

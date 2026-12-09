@@ -13,22 +13,45 @@ std::string cellValue(const std::vector<std::string> &row, std::size_t col) {
     return col < row.size() ? row[col] : std::string();
 }
 
-// Ключ уровня: значения ведущих групповых колонок; пусто — общая подпись (пусто).
-std::string groupKey(const std::vector<std::string> &row, const GroupLayout &layout, int level,
+std::string levelValue(const std::vector<std::string> &row, const GroupLayout &layout, int level,
+                       std::size_t position, const std::string &nullLabel) {
+    const std::size_t col = layout.groupLevels[static_cast<std::size_t>(level)][position];
+    const std::string value = cellValue(row, col);
+    return value.empty() ? nullLabel : value;
+}
+
+// Ключ уровня: значения всех колонок уровня. У пары (groupTogether) это region+category,
+// поэтому комбинация образует одну группу (ADR-212).
+std::string levelKey(const std::vector<std::string> &row, const GroupLayout &layout, int level,
                      const std::string &nullLabel) {
     std::string out;
-    for (int i = 0; i <= level; ++i) {
-        if (i > 0) out.push_back('\x1f');
-        const std::string value = cellValue(row, layout.groupColumns[static_cast<std::size_t>(i)]);
+    const auto &cols = layout.groupLevels[static_cast<std::size_t>(level)];
+    for (std::size_t i = 0; i < cols.size(); ++i) {
+        if (i > 0) out.push_back('\x1e');
+        const std::string value = cellValue(row, cols[i]);
         out += value.empty() ? nullLabel : value;
     }
     return out;
 }
 
-std::string labelPart(const std::vector<std::string> &row, const GroupLayout &layout, int index,
-                      const std::string &nullLabel) {
-    const std::string value = cellValue(row, layout.groupColumns[static_cast<std::size_t>(index)]);
-    return value.empty() ? nullLabel : value;
+// Ключ группы: значения ведущих уровней; пусто — общая подпись (пусто).
+std::string groupKey(const std::vector<std::string> &row, const GroupLayout &layout, int level,
+                     const std::string &nullLabel) {
+    std::string out;
+    for (int i = 0; i <= level; ++i) {
+        if (i > 0) out.push_back('\x1f');
+        out += levelKey(row, layout, i, nullLabel);
+    }
+    return out;
+}
+
+std::vector<std::string> levelValues(const std::vector<std::string> &row, const GroupLayout &layout, int level,
+                                     const std::string &nullLabel) {
+    std::vector<std::string> out;
+    const auto &cols = layout.groupLevels[static_cast<std::size_t>(level)];
+    out.reserve(cols.size());
+    for (std::size_t i = 0; i < cols.size(); ++i) out.push_back(levelValue(row, layout, level, i, nullLabel));
+    return out;
 }
 
 // Сумма хранится в строке; целые печатаем без дробной части, иначе — с разумной точностью.
@@ -67,20 +90,36 @@ std::vector<std::string> summaryRow(const ExportSheet &sheet, const GroupLayout 
     };
     if (level < 0) {
         // общий итог: подпись в первой групповой колонке, а в плоской таблице — в первой (ADR-95)
-        if (layout.groupColumns.empty()) {
+        if (layout.groupLevels.empty()) {
             if (!out.empty()) out[0] = label;
-        } else if (layout.groupColumns[0] < out.size()) {
-            out[labelColumn(layout.groupColumns[0])] = label;
+        } else if (!layout.groupLevels[0].empty() && layout.groupLevels[0][0] < out.size()) {
+            out[labelColumn(layout.groupLevels[0][0])] = label;
         }
-    } else {
-        // предки сохраняют свои значения — строка итога «висит» в своей группе, а не без неё
-        for (int i = 0; i < level; ++i) {
-            const std::size_t col = layout.groupColumns[static_cast<std::size_t>(i)];
-            if (col < out.size()) out[col] = labelPart(anchor, layout, i, layout.nullLabel);
-        }
-        const std::size_t own = layout.groupColumns[static_cast<std::size_t>(level)];
-        if (own < out.size()) out[labelColumn(own)] = label;
+        return out;
     }
+
+    // предки сохраняют значения своих колонок — строка итога «висит» в своей группе
+    for (int i = 0; i < level; ++i) {
+        const auto values = levelValues(anchor, layout, i, layout.nullLabel);
+        const auto &cols = layout.groupLevels[static_cast<std::size_t>(i)];
+        for (std::size_t pos = 0; pos < cols.size(); ++pos) {
+            if (cols[pos] < out.size()) out[cols[pos]] = values[pos];
+        }
+    }
+    // свой уровень: значения всех колонок пары, подпись — в первой видимой колонке уровня
+    const auto own = levelValues(anchor, layout, level, layout.nullLabel);
+    const auto &cols = layout.groupLevels[static_cast<std::size_t>(level)];
+    std::size_t ownLabel = cols[0];
+    bool ownLabelFound = false;
+    for (std::size_t pos = 0; pos < cols.size(); ++pos) {
+        const std::size_t col = cols[pos];
+        if (col < out.size() && !(col < sheet.columns.size() && sheet.columns[col].hidden)) out[col] = own[pos];
+        if (!ownLabelFound && col < sheet.columns.size() && !sheet.columns[col].hidden) {
+            ownLabel = col;
+            ownLabelFound = true;
+        }
+    }
+    if (ownLabel < out.size()) out[labelColumn(ownLabel)] = label;
     return out;
 }
 
@@ -123,9 +162,9 @@ void writeSums(std::vector<std::string> &row, const GroupLayout &layout, const s
 void rebuildMergesAndLevels(ExportSheet &sheet, const GroupLayout &layout) {
     sheet.merges.clear();
     sheet.rowLevels.assign(sheet.rows.size(), 0);
-    if (layout.groupColumns.empty()) return;
+    if (layout.groupLevels.empty()) return;
 
-    const int depth = static_cast<int>(layout.groupColumns.size());
+    const int depth = static_cast<int>(layout.groupLevels.size());
     // Уровень строки нужен дважды: для структуры книги (outline) и для объединений групп.
     // collapsible: false убирает только структуру — объединения и подытоги остаются (ADR-94).
     std::vector<int> levels(sheet.rows.size(), 0);
@@ -143,8 +182,7 @@ void rebuildMergesAndLevels(ExportSheet &sheet, const GroupLayout &layout) {
         sheet.rowLevels[r] = layout.collapsible ? level : 0;
     }
 
-    for (std::size_t g = 0; g < layout.groupColumns.size(); ++g) {
-        const std::size_t col = layout.groupColumns[g];
+    for (std::size_t g = 0; g < layout.groupLevels.size(); ++g) {
         std::size_t start = 0;
         bool haveStart = false;
         std::string currentKey;
@@ -170,7 +208,10 @@ void rebuildMergesAndLevels(ExportSheet &sheet, const GroupLayout &layout) {
             if (haveStart && r > 0) {
                 const std::size_t last = r - 1;
                 if (last > start) {
-                    sheet.merges.push_back({static_cast<int>(col), static_cast<int>(start), static_cast<int>(last)});
+                    // у пары объединяются все колонки уровня одним интервалом (ADR-212)
+                    for (const std::size_t col : layout.groupLevels[g]) {
+                        sheet.merges.push_back({static_cast<int>(col), static_cast<int>(start), static_cast<int>(last)});
+                    }
                 }
             }
             haveStart = member;
@@ -188,7 +229,7 @@ void buildGroupedSheet(ExportSheet &sheet, const GroupLayout &layout) {
     sheet.rowKind.assign(sheet.rows.size(), static_cast<unsigned char>(RowKind::Detail));
     sheet.rowSubtotalLevel.assign(sheet.rows.size(), -1);
 
-    const int depth = static_cast<int>(layout.groupColumns.size());
+    const int depth = static_cast<int>(layout.groupLevels.size());
     // Подытоги вставляем от самого глубокого уровня к верхнему: так вставки глубже
     // не сдвигают уже посчитанные границы верхних групп.
     for (int level = depth - 1; level >= 0; --level) {
@@ -226,7 +267,7 @@ void buildGroupedSheet(ExportSheet &sheet, const GroupLayout &layout) {
                 ++j;
             }
             // подпись подытога из шаблона: «Итого {value}» → «Итого Север» (ADR-188)
-            const std::string groupText = labelPart(sheet.rows[i], layout, level, layout.nullLabel);
+            const std::string groupText = levelValue(sheet.rows[i], layout, level, 0, layout.nullLabel);
             std::string label = layout.subtotalLabel;
             const std::size_t at = label.find("{value}");
             if (at == std::string::npos) {

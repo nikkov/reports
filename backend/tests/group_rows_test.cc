@@ -24,7 +24,7 @@ rep::ExportSheet sheetWithRows(const std::vector<std::vector<std::string>> &rows
 
 rep::GroupLayout twoLevels(bool grand = true) {
     rep::GroupLayout layout;
-    layout.groupColumns = {0, 1};
+    layout.groupLevels = {{0}, {1}};
     layout.subtotalLevels = {0, 1};
     layout.measureColumns = {2, 3};
     layout.grandTotal = grand;
@@ -257,7 +257,7 @@ TEST_CASE("buildGroupedSheet: текст в колонке вместо сумм
     sheet.rows = {{"Восток", "10", "5", ""}, {"Восток", "20", "10", ""}, {"Запад", "5", "5", ""}};
 
     rep::GroupLayout layout;
-    layout.groupColumns = {0};
+    layout.groupLevels = {{0}};
     layout.subtotalLevels = {0};
     layout.measureColumns = {1};
     layout.grandTotal = true;
@@ -298,7 +298,7 @@ TEST_CASE("buildGroupedSheet: скрытая колонка группировк
     sheet.rows = {{"Аксессуары", "Запад", "10"}, {"Аксессуары", "Восток", "20"}, {"Мебель", "Юг", "5"}};
 
     rep::GroupLayout layout;
-    layout.groupColumns = {0};
+    layout.groupLevels = {{0}};
     layout.subtotalLevels = {0};
     layout.measureColumns = {2};
     layout.grandTotal = true;
@@ -328,4 +328,44 @@ TEST_CASE("buildGroupedSheet: скрытая колонка группировк
     for (std::size_t i = 0; i < sheet.rows.size(); ++i) {
         if (sheet.rowKind[i] == 1) REQUIRE(sheet.rows[i][0].rfind("Итого по категории: ", 0) == 0);
     }
+}
+
+TEST_CASE("buildGroupedSheet: пара колонок — одна группа (groupTogether, ADR-212)") {
+    auto sheet = sheetWithRows({
+        {"Восток", "Одежда", "10", "1"},
+        {"Восток", "Одежда", "12", "2"},
+        {"Восток", "Обувь", "15", "3"},
+        {"Юг", "Обувь", "30", "4"},
+    });
+    rep::GroupLayout layout;
+    layout.groupLevels = {{0, 1}};
+    layout.subtotalLevels = {0};
+    layout.measureColumns = {2, 3};
+    layout.grandTotal = true;
+
+    rep::buildGroupedSheet(sheet, layout);
+
+    const auto k = kinds(sheet);
+    REQUIRE(k == std::vector<std::string>{"detail", "detail", "subtotal", "detail", "subtotal", "detail",
+                                          "subtotal", "grand"});
+    // подытог один на пару: значения пары в своих колонках, подпись — в первой
+    REQUIRE(sheet.rows[2][0] == "Итого Восток");
+    REQUIRE(sheet.rows[2][1] == "Одежда");
+    REQUIRE(sheet.rows[2][2] == "22");
+    REQUIRE(sheet.rows[4][0] == "Итого Восток");
+    REQUIRE(sheet.rows[4][1] == "Обувь");
+    REQUIRE(sheet.rows[6][0] == "Итого Юг");
+    REQUIRE(sheet.rows[6][1] == "Обувь");
+    REQUIRE(sheet.rows[7][0] == "ИТОГО");
+    REQUIRE(sheet.rows[7][2] == "67");
+
+    // объединение покрывает только свою пару: регион не тянется на соседнюю категорию
+    const auto hasMerge = [&](int col, int row, int last) {
+        return std::any_of(sheet.merges.begin(), sheet.merges.end(), [&](const rep::ExportMerge &m) {
+            return m.col == col && m.firstRow == row && m.lastRow == last;
+        });
+    };
+    REQUIRE(hasMerge(0, 0, 1));
+    REQUIRE(hasMerge(1, 0, 1));
+    REQUIRE(!hasMerge(0, 0, 2)); // подытог пары не входит в объединение её колонок
 }

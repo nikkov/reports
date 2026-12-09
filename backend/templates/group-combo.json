@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "id": "group-combo",
+  "title": "Группа из пары колонок",
+  "description": "Регион и категория объединены в один уровень: группа — комбинация значений, а не категория внутри региона. Значения пары объединены вертикально, подытог один на пару, подпись — в первой колонке.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": { "kind": "date" }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": { "kind": "date" }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": { "from": "$from", "to": "$to" },
+      "sql": "SELECT r.name AS region, s.category, sum(s.amount) AS amount, count(*) AS orders FROM reports_examples.sales s JOIN reports_examples.regions r ON r.id = s.region_id WHERE s.order_date >= :from::date AND s.order_date <= :to::date GROUP BY r.name, s.category ORDER BY r.name, s.category"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Здесь регион и категория — одна группа: у колонки «Категория» стоит groupTogether. Пара «Регион + Категория» даёт один подытог и одно объединение на обе колонки; отдельной группы по региону и подгруппы по категории нет.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Продажи по парам «регион + категория»",
+      "dataKey": "sales",
+      "span": 12,
+      "subtotalLabel": "Итого {value}",
+      "columns": [
+        { "field": "region", "title": "Регион", "group": true, "subtotal": true },
+        { "field": "category", "title": "Категория", "group": true, "groupTogether": true },
+        { "field": "amount", "title": "Сумма", "type": "float", "aggregate": "sum", "format": "currency" },
+        { "field": "orders", "title": "Заказов", "type": "int", "aggregate": "sum", "align": "right" }
+      ]
+    }
+  ]
+}

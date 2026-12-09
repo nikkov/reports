@@ -1185,6 +1185,16 @@ function checkGaugeZones(block, base, errors) {
         if (col.subtotal && !col.group) {
           errors.push({ path: cpath, message: 'подытог допустим только у групповой колонки' })
         }
+        if (col.groupTogether) {
+          if (!col.group) {
+            errors.push({ path: cpath, message: 'groupTogether допустим только у групповой колонки' })
+          } else if (!block.columns.slice(0, ci).some((c) => c.group)) {
+            errors.push({
+              path: cpath,
+              message: 'groupTogether нужен предыдущий уровень: перед колонкой должна быть групповая колонка'
+            })
+          }
+        }
         // Скрытая колонка (ADR-158): значения берутся из источника, но на экран не попадают.
         // Группой она быть не может: подпись группы выводится в её же ячейку, а ячейки нет.
         if (col.hidden) {

@@ -15,7 +15,9 @@
 namespace rep {
 
 struct GroupLayout {
-    std::vector<std::size_t> groupColumns;   // индексы колонок-групп по уровням (0 — верхний)
+    // Колонки каждого уровня (0 — верхний). Обычно одна колонка; при groupTogether —
+    // несколько: их значения вместе образуют ключ группы и объединяются одним интервалом (ADR-212).
+    std::vector<std::vector<std::size_t>> groupLevels;
     std::vector<int> subtotalLevels;         // уровни, где нужна строка «Итого <ключ>»
     std::vector<std::size_t> measureColumns; // что суммировать в итогах
     bool grandTotal = false;

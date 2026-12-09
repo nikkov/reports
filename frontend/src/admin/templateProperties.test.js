@@ -43,6 +43,7 @@ const CHART = (chartType) => ({ type: 'chart', chartType, dataKey: 'd', xField: 
 const VARIANTS = [
   { key: 'column', tpl: base({ blocks: [TABLE] }), needle: '"field"' },
   { key: 'column', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', group: true }] }] }), needle: '"field"' },
+  { key: 'column', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', group: true }, { field: 'y', title: 'Y', group: true }] }] }), needle: '"y"' },
   { key: 'tableBlock', tpl: base({ blocks: [TABLE] }), needle: '"dataKey"' },
   { key: 'textBlock', tpl: base(), needle: '"text"' },
   { key: 'chartBlock', tpl: base({ blocks: [CHART('bar')] }), needle: '"chartType"' },
@@ -173,6 +174,18 @@ describe('templateProperties: определение объекта', () => {
     expect(at(tpl, '"name": "p"').ctx.defKey).toBe('param')
     expect(at(tpl, '"kind": "postgres"').ctx.defKey).toBe('connection')
     expect(at(tpl, '"sql"').ctx.defKey).toBe('dataset')
+  })
+
+  it('groupTogether предлагается только следующей групповой колонке', () => {
+    const tpl = base({ blocks: [{ type: 'table', dataKey: 'd', columns: [
+      { field: 'x', title: 'X', group: true },
+      { field: 'y', title: 'Y', group: true }
+    ] }] })
+    const doc = JSON.stringify(tpl, null, 2)
+    const ctx = parsePropertyContext(doc, doc.indexOf('"y"') + 2)
+    expect(propertyItems(ctx, tpl).map((i) => i.name)).toContain('groupTogether')
+    const first = parsePropertyContext(doc, doc.indexOf('"x"') + 2)
+    expect(propertyItems(first, tpl).map((i) => i.name)).not.toContain('groupTogether')
   })
 
   it('на строке имени массива свойства не предлагаются', () => {

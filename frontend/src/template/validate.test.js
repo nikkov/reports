@@ -56,6 +56,26 @@ describe('validateTemplate', () => {
     expect(paths(validateTemplate(t))).toContain('blocks.1.columns.1')
   })
 
+  it('принимает пару groupTogether: комбинация колонок — одна группа (ADR-212)', () => {
+    const t = base()
+    t.blocks[1].columns = [
+      { field: 'region', title: 'Регион', group: true, subtotal: true },
+      { field: 'product', title: 'Продукт', group: true, groupTogether: true },
+      { field: 'amount', title: 'Сумма', aggregate: 'sum' }
+    ]
+    expect(validateTemplate(t).errors).toEqual([])
+  })
+
+  it('ловит groupTogether без group и у первой групповой колонки', () => {
+    const withoutGroup = base()
+    withoutGroup.blocks[1].columns[1].groupTogether = true
+    expect(paths(validateTemplate(withoutGroup))).toContain('blocks.1.columns.1')
+
+    const first = base()
+    first.blocks[1].columns[0].groupTogether = true
+    expect(paths(validateTemplate(first))).toContain('blocks.1.columns.0')
+  })
+
   it('ловит подытог у негрупповой колонки', () => {
     const t = base()
     t.blocks[1].columns[1].subtotal = true

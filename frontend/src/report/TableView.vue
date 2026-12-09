@@ -77,7 +77,7 @@
 // Табличный блок отчёта: одна точка, где шаблон превращается в строки витрины.
 import { computed, onMounted, ref, watch } from 'vue'
 import ReportTable from '../components/ReportTable.vue'
-import { buildTableModel, evaluateRowExpression } from '../engine/group.js'
+import { buildTableModel, evaluateRowExpression, groupLevelsOf } from '../engine/group.js'
 import { sortRows } from '../engine/sort.js'
 import { analyzeExpression } from '../engine/expr.js'
 import { evaluate } from '../engine/expr.js'
@@ -120,18 +120,18 @@ const serverAggregated = computed(() => Boolean(props.block.aggregate && typeof 
 
 // Ключ группы → сырые значения её групповых колонок (в модели они нормализованы
 // в подписи, а серверу нужно исходное значение, включая NULL).
+// Путь группы в модели: уровень — ключ из значений всех его колонок (ADR-212), поэтому
+// у пары region+category один ключ, а не два. Серверу для деталей уходят все поля уровня.
 const rawGroupKeys = computed(() => {
   const map = new Map()
   if (!serverAggregated.value) return map
-  const groupCols = leafCols.value.filter((c) => c.group)
-  if (!groupCols.length) return map
+  const levels = groupLevelsOf(leafCols.value)
+  if (!levels.length) return map
   const nullLabel = props.block.nullText || '(пусто)'
+  const norm = (v) => (v === null || v === undefined || v === '' ? nullLabel : String(v))
   for (const row of props.rows) {
-    const path = groupCols.map((c) => {
-      const raw = row[c.field]
-      return raw === null || raw === undefined || raw === '' ? nullLabel : String(raw)
-    })
-    map.set(path.join(GROUP_SEP), { path, row, cols: groupCols })
+    const path = levels.map((level) => level.columns.map(({ col }) => norm(row[col.field])).join('\u0002'))
+    map.set(path.join(GROUP_SEP), { path, row, levels })
   }
   return map
 })
@@ -144,9 +144,10 @@ const pendingMore = computed(() => {
     const total = Number(item.total) || 0
     if (total <= shown) continue
     const entry = rawGroupKeys.value.get(id)
-    const col = entry?.cols?.[entry.path.length - 1]
+    const level = entry?.levels?.[entry.path.length - 1]
     // в строках группы значение её колонки пустое (ADR-63), поэтому берём ключ
     // из модели, а не текст ячейки
+    const col = level?.columns?.[0]?.col
     const raw = col && entry?.row ? entry.row[col.field] : null
     const name = raw === null || raw === undefined || raw === '' ? '(пусто)' : String(raw)
     out.push({ id, left: total - shown, name })
@@ -280,7 +281,7 @@ function groupedView() {
   for (const row of model.rows) {
     for (let i = 1; i <= row.groupPath.length; i++) ids.add(row.groupPath.slice(0, i).join('\u0001'))
   }
-  return { rows: model.rows, merges: model.merges, groupCount: model.groupFields.length, ids }
+  return { rows: model.rows, merges: model.merges, groupCount: (model.groupLevels || []).length, ids }
 }
 
 // Синтаксически неверное выражение раньше молча давало «—» во всех строках: помечаем колонку и ячейку.
@@ -304,9 +305,8 @@ const view = computed(() => (leafCols.value.some((c) => c.group) ? groupedView()
 // поэтому видимая «колонка 0» может быть «группой 1» (ADR-202)
 const visibleGroupIndexes = computed(() => {
   const byLeaf = new Map()
-  let g = 0
-  leafCols.value.forEach((c, i) => {
-    if (c.group) byLeaf.set(i, g++)
+  groupLevelsOf(leafCols.value).forEach((level, g) => {
+    for (const { index } of level.columns) byLeaf.set(index, g)
   })
   return visibleLeaves.value.map(({ i }) => (byLeaf.has(i) ? byLeaf.get(i) : -1))
 })
@@ -359,13 +359,12 @@ const collapsible = computed(() => props.block?.collapsible !== false)
 
 // Все идентификаторы групп считаются по исходным строкам — не зависит от текущей свёрнутости.
 const allGroupIds = computed(() => {
-  const fields = leafCols.value.filter((c) => c.group).map((c) => c.field)
+  const levels = groupLevelsOf(leafCols.value)
   const norm = (v) => (v === null || v === undefined || v === '' ? '(пусто)' : String(v))
   const ids = new Set()
   for (const row of props.rows) {
-    for (let d = 1; d <= fields.length; d++) {
-      ids.add(fields.slice(0, d).map((f) => norm(row[f])).join('\u0001'))
-    }
+    const keys = levels.map((level) => level.columns.map(({ col }) => norm(row[col.field])).join('\u0002'))
+    for (let d = 1; d <= keys.length; d++) ids.add(keys.slice(0, d).join('\u0001'))
   }
   return ids
 })
@@ -442,14 +441,19 @@ async function loadDetails(id, more = false) {
   if (loaded && !more) return
   const entry = rawGroupKeys.value.get(id)
   if (!entry || !props.loadGroup) return
-  const groupCol = entry.cols[entry.path.length - 1]
-  if (!groupCol) return
+  const level = entry.levels[entry.path.length - 1]
+  if (!level) return
+  // Одна колонка — прежний field/value; пара (groupTogether) — фильтр по всем её полям (ADR-212)
+  const filters = {}
+  for (const { col } of level.columns) filters[col.field] = entry.row[col.field] ?? null
+  const groupCol = level.columns[level.columns.length - 1].col
   loading.value = new Set(loading.value).add(id)
   try {
     const offset = more ? loaded?.rows?.length || 0 : 0
     const result = await props.loadGroup(id, {
       field: groupCol.field,
       value: entry.row[groupCol.field] ?? null,
+      filters,
       offset,
       limit: PAGE_SIZE
     })

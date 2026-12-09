@@ -11,16 +11,49 @@ function isNullKey(v) {
   return v === null || v === undefined || v === ''
 }
 
-function buildTree(rows, groupFields, nullLabel) {
-  const root = { level: -1, path: [], children: new Map(), details: [] }
+// Уровни группировки: обычная группа открывает уровень, groupTogether добавляет колонку
+// в текущий уровень — значения пары образуют одну группу (ADR-212).
+export function groupLevelsOf(columns) {
+  const levels = []
+  columns.forEach((col, index) => {
+    if (!col.group) return
+    if (col.groupTogether && levels.length) {
+      levels[levels.length - 1].columns.push({ col, index })
+    } else {
+      levels.push({ columns: [{ col, index }], subtotal: false })
+    }
+    if (col.subtotal) levels[levels.length - 1].subtotal = true
+  })
+  return levels
+}
+
+const LEVEL_SEP = '\u0002'
+
+function levelValues(level, row, nullLabel) {
+  return level.columns.map(({ col }) => {
+    const raw = row[col.field]
+    return isNullKey(raw) ? nullLabel : String(raw)
+  })
+}
+
+function buildTree(rows, levels, nullLabel) {
+  const root = { level: -1, path: [], displayPath: [], children: new Map(), details: [] }
   for (const row of rows) {
     let node = root
-    for (let d = 0; d < groupFields.length; d++) {
-      const raw = row[groupFields[d]]
-      const key = isNullKey(raw) ? nullLabel : String(raw)
+    for (let d = 0; d < levels.length; d++) {
+      const values = levelValues(levels[d], row, nullLabel)
+      const key = values.join(LEVEL_SEP)
       let child = node.children.get(key)
       if (!child) {
-        child = { level: d, key, path: node.path.concat(key), children: new Map(), details: [] }
+        child = {
+          level: d,
+          key,
+          values,
+          displayPath: node.displayPath.concat([values]),
+          path: node.path.concat(key),
+          children: new Map(),
+          details: []
+        }
         node.children.set(key, child)
       }
       node = child
@@ -103,7 +136,7 @@ function evalExpression(expression, rowScope, acc) {
 
 /**
  * @param {Array<Object>} rows       сырые строки из API
- * @param {Array<Object>} columns    колонки шаблона (group/subtotal/aggregate/expression/format)
+ * @param {Array<Object>} columns    колонки шаблона (group/groupTogether/subtotal/aggregate/expression/format)
  * @param {{expanded?: Set<string>, grandTotal?: boolean, nullLabel?: string}} opts
  */
 export function buildTableModel(rows, columns, opts = {}) {
@@ -130,16 +163,16 @@ export function buildTableModel(rows, columns, opts = {}) {
   const firstVisible = columns.findIndex((c) => !c.hidden)
   const labelTarget = (index) => (columns[index] && columns[index].hidden ? (firstVisible >= 0 ? firstVisible : 0) : index)
 
-  const groupCols = columns.filter((c) => c.group)
-  const groupFields = groupCols.map((c) => c.field)
+  const levels = groupLevelsOf(columns)
+  const groupFields = levels.flatMap((level) => level.columns.map(({ col }) => col.field))
   const subtotalLevels = new Set(
-    groupCols.map((c, i) => (c.subtotal ? i : -1)).filter((i) => i >= 0)
+    levels.map((level, i) => (level.subtotal ? i : -1)).filter((i) => i >= 0)
   )
   const fields = aggregateFields(columns)
   const aggCols = columns.filter((c) => c.aggregate && c.field)
   const exprCols = columns.filter((c) => c.expression)
 
-  const root = buildTree(rows, groupFields, nullLabel)
+  const root = buildTree(rows, levels, nullLabel)
   const rootAcc = aggregateNode(root, fields)
 
   const flat = []
@@ -147,19 +180,36 @@ export function buildTableModel(rows, columns, opts = {}) {
   // Группа раскрыта, если её нет в множестве свёрнутых.
   const isOpen = (path) => !collapsed || !collapsed.has(path.join(SEP))
 
-  const makeRow = (kind, level, node, acc, rowScope, labelIndex) => {
+  // Строка группы: предки держат свои значения, в своей колонке — подпись итога.
+  // У пары (groupTogether) значения обеих колонок видны, подпись — в первой (ADR-212).
+  const fillGroupCells = (row, node, level) => {
+    for (let l = 0; l < level; l++) {
+      levels[l].columns.forEach(({ index }, pos) => {
+        row.values[index] = node.displayPath[l][pos]
+      })
+    }
+    const own = levels[level].columns
+    own.forEach(({ index }, pos) => {
+      // скрытая групповая колонка остаётся пустой: подпись уходит в первую видимую (ADR-191)
+      if (!columns[index].hidden) row.values[index] = node.values[pos]
+    })
+    const labelCell = own.find(({ index }) => !columns[index].hidden) || own[0]
+    row.values[labelTarget(labelCell.index)] = subtotalText(node.values[0])
+  }
+
+  const makeRow = (kind, level, node, acc, rowScope) => {
     const values = new Array(columns.length)
     columns.forEach((col, i) => {
       if (col.group) {
         // детальная строка несёт своё значение (объединение покажет его на первой строке блока);
-        // в строках итогов — только подпись в колонке своей группы
-        values[i] = rowScope ? rowScope[col.field] : labelIndex === i ? subtotalText(node.key) : ''
+        // в строках итогов значения групп заполняет fillGroupCells
+        values[i] = rowScope ? rowScope[col.field] : ''
       } else if (!rowScope && (col.aggregateText || col.aggregate_text)) {
         // В строке итога вместо агрегата или выражения — текст из шаблона (ADR-190);
         // {value} — значение группы, в общем итоге его нет
         const tpl = String(col.aggregateText ?? col.aggregate_text)
         // {value} привязан к группе: в общем итоге ключа нет, и ячейка остаётся пустой
-        values[i] = tpl.includes('{value}') && (!node || !node.key) ? '' : tpl.split('{value}').join(node?.key ?? '')
+        values[i] = tpl.includes('{value}') && (!node || !node.key) ? '' : tpl.split('{value}').join(node?.values?.[0] ?? '')
       } else if (col.expression) {
         values[i] = acc
           ? evalExpression(col.expression, rowScope, acc)
@@ -185,12 +235,8 @@ export function buildTableModel(rows, columns, opts = {}) {
 
   const pushSubtotal = (node) => {
     const acc = aggregateNode(node, fields)
-    const level = node.level
-    const labelIndex = columns.findIndex((c) => c.group && c.field === groupFields[level])
-    const row = makeRow('subtotal', level, node, acc, null, -1)
-    // регион и другие предки остаются в своих колонках, иначе строка «висит» без группы
-    for (let i = 0; i < level; i++) row.values[i] = node.path[i]
-    row.values[labelTarget(labelIndex >= 0 ? labelIndex : 0)] = subtotalText(node.key)
+    const row = makeRow('subtotal', node.level, node, acc, null)
+    fillGroupCells(row, node, node.level)
     flat.push(row)
   }
 
@@ -206,12 +252,10 @@ export function buildTableModel(rows, columns, opts = {}) {
     if (lazy && lazy.rows?.length) {
       const open = isOpen(node.path)
       if (visible && open) {
-        for (const r of lazy.rows) flat.push(makeRow('detail', groupFields.length, node, null, r, null))
+        for (const r of lazy.rows) flat.push(makeRow('detail', levels.length, node, null, r))
         const serverRow = node.details[0] || {}
-        const labelIndex = columns.findIndex((c) => c.group && c.field === groupFields[node.level])
-        const row = makeRow('subtotal', node.level, node, null, serverRow, -1)
-        for (let i = 0; i < node.level; i++) row.values[i] = node.path[i]
-        row.values[labelTarget(labelIndex >= 0 ? labelIndex : 0)] = subtotalText(node.key)
+        const row = makeRow('subtotal', node.level, node, null, serverRow)
+        fillGroupCells(row, node, node.level)
         flat.push(row)
       } else if (visible) {
         pushSubtotal(node)
@@ -222,7 +266,7 @@ export function buildTableModel(rows, columns, opts = {}) {
     if (isLeaf) {
       const open = isOpen(node.path)
       if (visible && open) {
-        for (const r of node.details) flat.push(makeRow('detail', groupFields.length, node, null, r, null))
+        for (const r of node.details) flat.push(makeRow('detail', levels.length, node, null, r))
       }
       // свёрнутый лист показывает только свой итог — независимо от subtotal:true
       if (visible && (!open || subtotalLevels.has(node.level))) pushSubtotal(node)
@@ -242,36 +286,32 @@ export function buildTableModel(rows, columns, opts = {}) {
   // Плоская таблица (нет групповых колонок): все строки — детальные, в порядке набора.
   // Раньше обход шёл по root.children, а при пустом списке групповых полей там ничего нет —
   // и в книгу попадали только шапка и ИТОГО (ADR-95).
-  if (!groupFields.length) {
-    for (const r of rows) flat.push(makeRow('detail', 0, null, null, r, null))
+  if (!levels.length) {
+    for (const r of rows) flat.push(makeRow('detail', 0, null, null, r))
   } else {
     for (const child of root.children.values()) walk(child, true)
   }
 
   if (grandTotal) {
-    const row = makeRow('grandtotal', -1, { key: '', path: [] }, rootAcc, null, -1)
+    const row = makeRow('grandtotal', -1, { key: '', path: [], values: [] }, rootAcc, null)
     // «ИТОГО» в первой колонке — и в группированной, и в плоской таблице (как на экране)
     row.values[labelTarget(0)] = grandTotalLabel
     flat.push(row)
   }
 
-  const merges = computeMerges(flat, groupFields.length)
+  const merges = computeMerges(flat, levels)
 
   return {
     rows: flat,
     merges,
     total: rootAcc,
     groupFields,
+    groupLevels: levels.map((level) => level.columns.map(({ col }) => col.field)),
     buildMs: performance.now() - started,
     sourceRows: rows.length
   }
 }
 
-/**
- * Вертикальные объединения групповых колонок: непрерывные серии одинакового префикса
- * среди детальных строк. Строки подытогов и итога исключены — иначе подпись «Итого …»
- * исчезает под объединённой ячейкой.
- */
 /**
  * Значение выражения в контексте одной строки (плоская таблица без группировки).
  * Агрегат по одной строке равен её значению; null-значение даёт null (как в группе).
@@ -295,29 +335,37 @@ export function evaluateRowExpression(expression, row) {
   return evalExpression(expression, row, rowAccumulator(expression, row))
 }
 
-export function computeMerges(flat, groupCount) {
+export function computeMerges(flat, groupLevels) {
+  const levels = Array.isArray(groupLevels)
+    ? groupLevels
+    : Array.from({ length: groupLevels }, (_, i) => ({ columns: [{ index: i }] }))
   const merges = []
-  // строка итога уровня L участвует в объединениях колонок выше L (её предки),
-  // но не в своей колонке — иначе подпись «Итого …» спрячется под объединением
-  const member = (row, col) =>
-    row.kind === 'detail' || (row.kind === 'subtotal' && col < row.groupPath.length - 1)
+  // строка итога уровня L участвует в объединениях уровней выше L (её предки),
+  // но не в своём уровне — иначе подпись «Итого …» спрячется под объединением
+  const member = (row, level) =>
+    row.kind === 'detail' || (row.kind === 'subtotal' && level < row.groupPath.length - 1)
 
-  for (let col = 0; col < groupCount; col++) {
+  for (let g = 0; g < levels.length; g++) {
     let start = 0
     while (start < flat.length) {
-      if (!member(flat[start], col)) {
+      if (!member(flat[start], g)) {
         start++
         continue
       }
-      const prefix = flat[start].groupPath.slice(0, col + 1).join(SEP)
+      const prefix = flat[start].groupPath.slice(0, g + 1).join(SEP)
       let end = start + 1
       while (end < flat.length) {
         const next = flat[end]
-        if (!member(next, col)) break
-        if (next.groupPath.slice(0, col + 1).join(SEP) !== prefix) break
+        if (!member(next, g)) break
+        if (next.groupPath.slice(0, g + 1).join(SEP) !== prefix) break
         end++
       }
-      if (end - start > 1) merges.push({ row: start, col, rowspan: end - start, colspan: 1 })
+      if (end - start > 1) {
+        // у пары (groupTogether) объединяются все её колонки одним интервалом (ADR-212)
+        for (const { index } of levels[g].columns) {
+          merges.push({ row: start, col: index, rowspan: end - start, colspan: 1 })
+        }
+      }
       start = end
     }
   }
