@@ -412,6 +412,44 @@
         </div>
       </form>
     </div>
+
+    <!-- имя нового элемента, добавленного из контекстного меню (ADR-207) -->
+    <div v-if="modal === 'name'" class="overlay" @click.self="closeModal">
+      <form class="dialog" @submit.prevent="submitNameForm">
+        <h3>{{ nameForm.title }}</h3>
+        <label>
+          {{ nameField(nameForm.section)?.label || 'Имя' }}
+          <input ref="nameInput" v-model.trim="nameForm.value" autocomplete="off" />
+        </label>
+        <p v-if="nameForm.error" class="banner err">{{ nameForm.error }}</p>
+        <div class="dialog-actions">
+          <button type="button" class="btn" @click="closeModal">Отмена</button>
+          <button type="submit" class="btn primary">Добавить</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- контекстное меню редактора: добавить в раздел под курсором (ADR-207) -->
+    <div
+      v-if="addMenu.open"
+      class="cm-add-menu"
+      :style="{ left: addMenu.x + 'px', top: addMenu.y + 'px' }"
+      @mousedown.stop
+    >
+      <div class="cm-add-head">{{ addMenu.title }}</div>
+      <button
+        v-for="item in addMenu.items"
+        :key="item.id"
+        type="button"
+        class="cm-add-item"
+        :disabled="!!item.disabled"
+        :title="item.disabled || ''"
+        @click="pickAddItem(item)"
+      >
+        {{ item.label }}
+        <span v-if="item.disabled" class="cm-add-why">{{ item.disabled }}</span>
+      </button>
+    </div>
   </div>
 </template>
 
@@ -425,6 +463,18 @@ import { indentWithTab } from '@codemirror/commands'
 import { StreamLanguage } from '@codemirror/language'
 import { datasetSpec, listEditableDatasets, setDatasetSql, setDatasetSpec, sqlInfo } from './datasetSql.js'
 import { skeletonTemplate } from './skeletonTemplate.js'
+import {
+  SECTION_TITLES,
+  buildInsertion,
+  menuItems,
+  nameField,
+  parseContext,
+  rootMenuItems,
+  sectionValue,
+  snippetFor,
+  suggestedName,
+  validateName
+} from './templateMenu.js'
 import { resolveDefaultValue } from '../template/dates.js'
 import { json, jsonParseLinter } from '@codemirror/lang-json'
 import { lintGutter, linter } from '@codemirror/lint'
@@ -764,6 +814,100 @@ function parseTemplateText() {
   }
 }
 
+// === Контекстное меню добавления (ADR-207) ===
+// Правый клик внутри раздела шаблона предлагает готовые элементы: блоки, параметры,
+// наборы, соединения, стили, теги, роли. Что именно вставить и куда — считает templateMenu.js.
+function templateObject() {
+  const parsed = parseTemplateText()
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+}
+
+function onEditorContextMenu(event, editorView) {
+  const tpl = templateObject()
+  if (!tpl) return false // битый JSON — оставляем браузерное меню
+  const pos = editorView.posAtCoords({ x: event.clientX, y: event.clientY })
+  if (pos == null) return false
+  const context = parseContext(editorView.state.doc.toString(), pos)
+  if (!context) return false
+  const items = context.section === 'root' ? rootMenuItems(tpl) : menuItems(context.section, tpl)
+  if (!items.length) return false
+  event.preventDefault()
+  addMenu.section = context.section
+  addMenu.context = context
+  addMenu.items = items
+  addMenu.title = SECTION_TITLES[context.section] || 'Добавить'
+  addMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 300))
+  addMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 48 - items.length * 34))
+  addMenu.open = true
+  return true
+}
+
+function closeAddMenu() {
+  addMenu.open = false
+}
+
+// Клик мимо меню закрывает его; клики внутри обрабатывает само меню.
+function onWindowMouseDown(event) {
+  if (!addMenu.open) return
+  if (event.target && event.target.closest && event.target.closest('.cm-add-menu')) return
+  closeAddMenu()
+}
+
+function pickAddItem(item) {
+  if (item.disabled) return
+  const { section, context } = addMenu
+  closeAddMenu()
+  if (nameField(section)) {
+    // Параметр, набор, соединение, тег и роль спрашивают имя/значение до вставки (ADR-207).
+    nameForm.title = item.label
+    nameForm.section = section
+    nameForm.itemId = item.id
+    nameForm.context = context
+    nameForm.value = suggestedName(section, templateObject() || {})
+    nameForm.error = ''
+    modal.value = 'name'
+    nextTick(() => {
+      nameInput.value?.focus()
+      nameInput.value?.select()
+    })
+    return
+  }
+  applyAddSnippet(section, item.id, context, null, item.label)
+}
+
+function submitNameForm() {
+  const problem = validateName(nameForm.section, nameForm.value, templateObject() || {})
+  if (problem) {
+    nameForm.error = problem
+    return
+  }
+  const { section, itemId, context, title } = nameForm
+  modal.value = ''
+  applyAddSnippet(section, itemId, context, nameForm.value, title)
+}
+
+function applyAddSnippet(section, itemId, context, name, label) {
+  const tpl = templateObject()
+  if (!tpl || !view) return
+  const snippet =
+    section === 'root'
+      ? { key: itemId, value: sectionValue(itemId) }
+      : snippetFor(section, itemId, tpl, name)
+  if (!snippet) return
+  const doc = view.state.doc.toString()
+  const ins = buildInsertion(doc, context, snippet.key, snippet.value)
+  view.dispatch({
+    changes: { from: ins.from, to: ins.to, insert: ins.insert },
+    selection: { anchor: Math.min(ins.anchor, ins.from + ins.insert.length) },
+    scrollIntoView: true
+  })
+  view.focus()
+  // Панели наборов и параметров читают текст шаблона — после вставки их надо пересобрать.
+  refreshCheckParams()
+  refreshSqlDatasets()
+  setStatus(`Добавлено: ${label || SECTION_TITLES[section] || section}`)
+}
+
 function setSqlDoc(value) {
   if (!sqlView) return
   sqlView.dispatch({ changes: { from: 0, to: sqlView.state.doc.length, insert: value || '' } })
@@ -974,6 +1118,11 @@ const historyError = ref('')
 
 const modal = ref('')
 const form = reactive({ id: '', title: '', error: '', busy: false })
+// Контекстное меню добавления (ADR-207): раздел под курсором, пункты и координаты клика.
+const addMenu = reactive({ open: false, x: 0, y: 0, section: '', title: '', items: [], context: null })
+// Диалог имени нового элемента: параметры, наборы и соединения спрашивают ключ до вставки.
+const nameForm = reactive({ value: '', error: '', title: '', section: '', itemId: '', context: null })
+const nameInput = ref(null)
 const deleteTarget = ref(null)
 const createIdInput = ref(null)
 const editorHost = ref(null)
@@ -1637,6 +1786,10 @@ function onKeydown(e) {
     e.preventDefault()
     runValidate()
   }
+  if (e.key === 'Escape' && addMenu.open) {
+    closeAddMenu()
+    return
+  }
   if (e.key === 'Escape' && modal.value) closeModal()
 }
 
@@ -1660,6 +1813,8 @@ onMounted(() => {
         lintGutter(),
         // пустой редактор не должен сразу краснеть: линтуем только непустой текст
         linter((v) => (v.state.doc.toString().trim() ? jsonParseLinter()(v) : [])),
+        // Правый клик внутри раздела шаблона — меню «добавить» (ADR-207)
+        EditorView.domEventHandlers({ contextmenu: onEditorContextMenu }),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged || suppressUpdate) return
           text.value = update.state.doc.toString()
@@ -1680,11 +1835,13 @@ onMounted(() => {
   loadList()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
+  window.addEventListener('mousedown', onWindowMouseDown)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  window.removeEventListener('mousedown', onWindowMouseDown)
   if (view) view.destroy()
   view = null
 })
@@ -2524,6 +2681,53 @@ body.resizing-horizontal {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 4px;
+}
+
+/* контекстное меню добавления (ADR-207) */
+.cm-add-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 250px;
+  max-width: 320px;
+  padding: 4px;
+  background: var(--rep-surface);
+  border: 1px solid var(--rep-border-strong);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+.cm-add-head {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rep-text-dim);
+}
+.cm-add-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--rep-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.cm-add-item:hover:not(:disabled) {
+  background: var(--rep-accent-soft);
+}
+.cm-add-item:disabled {
+  color: var(--rep-text-faint);
+  cursor: default;
+}
+.cm-add-why {
+  font-size: 11px;
+  color: var(--rep-text-faint);
 }
 
 @media (max-width: 1100px) {
