@@ -1,7 +1,36 @@
 import { describe, expect, it } from 'vitest'
-import { columnFormat, formatCell, normalizeFormat } from './format.js'
+import { columnFormat, formatBool, formatCell, normalizeFormat } from './format.js'
 
 const NBSP = '\u00a0'
+
+describe('formatCell: булевы значения (ADR-211)', () => {
+  it('true и false показываются символами', () => {
+    expect(formatBool(true)).toBe('✓')
+    expect(formatBool(false)).toBe('✗')
+    expect(formatCell('bool', undefined, true)).toBe('✓')
+    expect(formatCell('bool', undefined, false)).toBe('✗')
+  })
+
+  it('принимает представления PostgreSQL, REST и JSON', () => {
+    for (const value of ['t', 'true', 'TRUE', '1', 1, 'yes', 'on']) expect(formatBool(value)).toBe('✓')
+    for (const value of ['f', 'false', 'FALSE', '0', 0, 'no', 'off']) expect(formatBool(value)).toBe('✗')
+  })
+
+  it('пустое значение не рисуется, нераспознанное — как есть', () => {
+    expect(formatCell('bool', undefined, null)).toBeNull()
+    expect(formatCell('bool', undefined, undefined)).toBeNull()
+    expect(formatCell('bool', undefined, '')).toBeNull()
+    expect(formatBool('может быть')).toBe('может быть')
+  })
+
+  it('колонка типа bool получает формат символов, явный формат сильнее', () => {
+    expect(columnFormat({ field: 'big', type: 'bool' })).toEqual({ format: 'bool', decimals: undefined })
+    expect(columnFormat({ field: 'big', type: 'bool' }, { format: 'integer' })).toEqual({
+      format: 'integer',
+      decimals: undefined
+    })
+  })
+})
 
 describe('formatCell: числа', () => {
   it('по умолчанию — разделитель тысяч и запятая', () => {

@@ -1,9 +1,25 @@
 // Форматы отображения значений (ADR-23, расширение требований PO 2026-11-05).
 // Один резолвер на весь отчёт: колонка задаёт формат, стиль колонки может его перекрыть.
-// Формат — либо строка-псевдоним ('number' | 'integer' | 'percent' | 'currency' | 'date'),
+// Формат — либо строка-псевдоним ('number' | 'integer' | 'percent' | 'currency' | 'date' | 'bool'),
 // либо объект с параметрами разделителей, знаков и аффиксов.
 
-export const FORMAT_STYLES = ['number', 'integer', 'percent', 'currency', 'date']
+export const FORMAT_STYLES = ['number', 'integer', 'percent', 'currency', 'date', 'bool']
+
+// Символы булевой колонки (ADR-211). Пустое значение остаётся пустым, нераспознанное —
+// печатается как есть, чтобы опечатка в данных была видна, а не превращалась в «✗».
+export const BOOL_SYMBOLS = { true: '✓', false: '✗' }
+
+const BOOL_TRUE = new Set(['true', 't', '1', 'yes', 'y', 'on', 'да'])
+const BOOL_FALSE = new Set(['false', 'f', '0', 'no', 'n', 'off', 'нет'])
+
+export function formatBool(value) {
+  if (typeof value === 'boolean') return BOOL_SYMBOLS[value]
+  if (typeof value === 'number') return value === 1 ? BOOL_SYMBOLS.true : value === 0 ? BOOL_SYMBOLS.false : String(value)
+  const text = String(value).trim().toLowerCase()
+  if (BOOL_TRUE.has(text)) return BOOL_SYMBOLS.true
+  if (BOOL_FALSE.has(text)) return BOOL_SYMBOLS.false
+  return String(value)
+}
 
 const NBSP = '\u00a0' // разделитель тысяч по умолчанию — как у Intl.NumberFormat('ru-RU')
 
@@ -100,6 +116,8 @@ export function formatCell(format, decimals, value) {
   if (value === null || value === undefined || value === '') return null
   const spec = normalizeFormat(format, decimals)
 
+  if (spec.style === 'bool') return formatBool(value)
+
   if (spec.style === 'date') {
     const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/)
     if (!m) return String(value)
@@ -139,6 +157,8 @@ export function columnFormat(col, styleColumn) {
   const format = styleColumn?.format ?? col?.format
   if (format) return { format, decimals: (typeof format === 'object' ? format.decimals : undefined) ?? col?.decimals }
   if (col?.type === 'date') return { format: 'date', decimals: undefined }
+    // Булева колонка без своего формата показывает символы, а не 1/0 из Number(true) (ADR-211)
+  if (col?.type === 'bool') return { format: 'bool', decimals: undefined }
   // decimals сам по себе включает числовой формат: без этого «1e-07» и «1.23457e+06»
   // печатались как есть, хотя шаблон просил 0…4 знака (ADR-201)
   if (col?.aggregate || col?.decimals !== undefined) return { format: 'number', decimals: col?.decimals }

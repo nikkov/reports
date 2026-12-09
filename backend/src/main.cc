@@ -251,6 +251,19 @@ bool loadTemplateFile(const fs::path &file, TemplateInfo &out) {
 
 namespace {
 
+// Булево значение из PostgreSQL ('t'/'f'), REST ('true'/'1') или JSON (bool → "true"/"false").
+// Не распознано — -1: такое значение печатается как есть, чтобы не выдавать мусор за false.
+int boolValue(const std::string &raw) {
+    std::string v;
+    for (const char c : raw) {
+        if (std::isspace(static_cast<unsigned char>(c))) continue;
+        v += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (v == "true" || v == "t" || v == "1" || v == "yes" || v == "on") return 1;
+    if (v == "false" || v == "f" || v == "0" || v == "no" || v == "off") return 0;
+    return -1;
+}
+
 std::string cellText(const Json::Value &v) {
     if (v.isNull()) return {};
     if (v.isBool()) return v.asBool() ? "true" : "false";
@@ -321,7 +334,8 @@ Json::Value datasetJson(const rep::DatasetRows &rows) {
                     obj[rows.columns[i].name] = value;
                 }
             } else if (type == "bool") {
-                obj[rows.columns[i].name] = (value == "true" || value == "1");
+                const int flag = boolValue(value);
+                obj[rows.columns[i].name] = flag < 0 ? Json::Value(value) : Json::Value(flag == 1);
             } else {
                 obj[rows.columns[i].name] = value;
             }
@@ -424,7 +438,9 @@ std::string datasetJsonFast(const rep::DatasetRows &rows) {
                 (type == "float" && isJsonNumber(value, true))) {
                 out += value;
             } else if (type == "bool") {
-                out += (value == "true" || value == "1") ? "true" : "false";
+                const int flag = boolValue(value);
+                if (flag < 0) appendJsonString(out, value);
+                else out += flag == 1 ? "true" : "false";
             } else {
                 appendJsonString(out, value);
             }

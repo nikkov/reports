@@ -625,6 +625,70 @@ test('все шаблоны из списка открываются и отда
   }
 })
 
+test('булевы колонки: символы ✓/✗ вместо true/false (ADR-211)', async ({ page, request }) => {
+  const id = 'bool-e2e'
+  const body = {
+    version: 2,
+    id,
+    title: 'Булевы колонки e2e',
+    params: [],
+    datasets: {
+      d: {
+        connection: 'main',
+        sql: 'SELECT true AS yes, false AS no, null::boolean AS unknown, 1 = 1 AS eq'
+      }
+    },
+    connections: {
+      main: {
+        kind: 'postgres',
+        host: '${PGHOST}',
+        port: '${PGPORT}',
+        database: '${PGDATABASE}',
+        user: '${REP_RO_DB_USER}',
+        passwordEnv: 'REP_RO_DB_PASSWORD',
+        schema: 'reports_examples',
+        sslmode: 'prefer'
+      }
+    },
+    blocks: [
+      {
+        type: 'table',
+        dataKey: 'd',
+        columns: [
+          { field: 'yes', title: 'Да', type: 'bool' },
+          { field: 'no', title: 'Нет', type: 'bool' },
+          { field: 'unknown', title: 'Пусто', type: 'bool' },
+          { field: 'eq', title: 'Равно', type: 'bool' }
+        ]
+      }
+    ],
+    tags: [],
+    accessRoles: []
+  }
+  await request.delete(`/api/reports/${id}`)
+  expect((await request.post('/api/reports', { data: { id, body } })).ok()).toBeTruthy()
+  await page.goto(`/report.html?report=${id}`)
+  await expect(page.locator('.meta')).toContainText('строк')
+  const cells = page.locator('.rt-table tbody td')
+  await expect(cells.nth(0)).toHaveText('✓')
+  await expect(cells.nth(1)).toHaveText('✗')
+  await expect(cells.nth(2)).toHaveText('')
+  await expect(cells.nth(3)).toHaveText('✓')
+  const text = await cells.allTextContents()
+  expect(text.join(' ')).not.toMatch(/\btrue\b|\bfalse\b/)
+  await request.delete(`/api/reports/${id}`)
+})
+
+test('пример bool-columns: булевы флаги в таблице', async ({ page }) => {
+  await page.goto('/report.html?report=bool-columns&from=2026-01-01&to=2026-03-31')
+  await expect(page.locator('.meta')).toContainText('строк')
+  await expect(page.locator('.rt-table')).toContainText('Крупная продажа')
+  const cells = await page.locator('.rt-table tbody td').allTextContents()
+  expect(cells).toContain('✓')
+  expect(cells).toContain('✗')
+  expect(cells.join(' ')).not.toMatch(/\btrue\b|\bfalse\b/)
+})
+
 test('стили: шаблон без styles выглядит как версия 1.0', async ({ page }) => {
   await page.goto('/report.html?report=sales-summary&from=2026-03-01&to=2026-03-10')
   await expect(page.locator('.meta')).toContainText('строк')

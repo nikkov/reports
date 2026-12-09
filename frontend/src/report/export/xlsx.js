@@ -233,6 +233,9 @@ function addSheet(wb, block, rows, styles, name) {
         } else {
           cell.value = formatCell(col.format, col.decimals, raw) ?? String(raw)
         }
+      } else if (col.type === 'bool' && !col.format) {
+        // Символы вместо true/false — как в таблице на экране (ADR-211)
+        cell.value = raw === null || raw === undefined || raw === '' ? '' : formatCell('bool', undefined, raw)
       } else if (col.type === 'date' || isDateStyle(col.format)) {
         const d = toDate(raw)
         if (d) {

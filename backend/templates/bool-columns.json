@@ -1,0 +1,67 @@
+{
+  "version": 2,
+  "id": "bool-columns",
+  "title": "Булевы колонки",
+  "description": "Колонки типа bool показываются символами: ✓ — true, ✗ — false. Флаги считает SQL (amount > 1000, qty >= 10), пустое значение остаётся пустым.",
+  "params": [
+    {
+      "name": "from",
+      "type": "date",
+      "label": "Период с",
+      "required": true,
+      "default": "2026-01-01",
+      "source": { "kind": "date" }
+    },
+    {
+      "name": "to",
+      "type": "date",
+      "label": "по",
+      "required": true,
+      "default": "2026-03-31",
+      "source": { "kind": "date" }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "params": { "from": "$from", "to": "$to" },
+      "sql": "SELECT s.order_date::text AS day, r.name AS region, s.amount, s.qty, s.amount > 1000 AS big, s.qty >= 10 AS bulk, s.region_id = 1 AS north FROM reports_examples.sales s JOIN reports_examples.regions r ON r.id = s.region_id WHERE s.order_date >= :from::date AND s.order_date <= :to::date ORDER BY s.order_date, s.id LIMIT 20"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Колонки «Крупная продажа», «Опт» и «Северный регион» объявлены с типом bool: в таблице они показываются символами ✓ и ✗, а не true/false. Пустое значение остаётся пустым.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Продажи с булевыми флагами",
+      "dataKey": "sales",
+      "span": 12,
+      "columns": [
+        { "field": "day", "title": "Дата", "type": "date" },
+        { "field": "region", "title": "Регион", "type": "text" },
+        { "field": "amount", "title": "Сумма", "type": "float", "format": "currency" },
+        { "field": "qty", "title": "Количество", "type": "int" },
+        { "field": "big", "title": "Крупная продажа", "type": "bool", "align": "center" },
+        { "field": "bulk", "title": "Опт", "type": "bool", "align": "center" },
+        { "field": "north", "title": "Северный регион", "type": "bool", "align": "center" }
+      ]
+    }
+  ]
+}

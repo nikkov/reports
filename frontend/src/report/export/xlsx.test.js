@@ -218,3 +218,25 @@ describe('Excel: плоская таблица без группировки', (
     expect(ws.properties.outlineProperties).toBeUndefined()
   })
 })
+
+describe('Excel: булевы колонки (ADR-211)', () => {
+  it('true/false выгружаются символами ✓/✗, пустое остаётся пустым', async () => {
+    const b = {
+      type: 'table',
+      title: 'Флаги',
+      columns: [
+        { field: 'yes', title: 'Да', type: 'bool' },
+        { field: 'no', title: 'Нет', type: 'bool' },
+        { field: 'empty', title: 'Пусто', type: 'bool' }
+      ]
+    }
+    const styles = resolveStyles({ styles: { preset: 'default' } }, b)
+    const blob = await buildWorkbook({ block: b, rows: [{ yes: true, no: false, empty: '' }], styles })
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await blob.arrayBuffer()))
+    const row = wb.worksheets[0].getRow(2)
+    expect(row.getCell(1).value).toBe('✓')
+    expect(row.getCell(2).value).toBe('\u2717')
+    expect(row.getCell(3).value).toBe('')
+  })
+})

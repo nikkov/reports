@@ -1013,7 +1013,7 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
 | `subtotal` | boolean | печатать подытог по группе; только у `group`-колонки |
 | `aggregate` | enum | `sum`, `avg`, `min`, `max`, `count`, `countDistinct`; требует `field` |
 | `format` | enum | `number`, `percent`, `currency`, `date`, `integer` |
-| `type` | enum | `int`, `float`, `text`, `date`, `bool` (подсказка для формата) |
+| `type` | enum | `int`, `float`, `text`, `date`, `bool` (подсказка для формата; `bool` печатает ✓/✗, ADR-211) |
 | `decimals` | integer 0…6 | знаков после запятой (для `percent` по умолчанию 1); само по себе включает числовой формат; округление десятичное half-up: 1,005 → 1,01, 2,675 → 2,68 (ADR-201) |
 | `width` | integer ≥ 40 | ширина в px |
 | `align` | enum | `left`, `right`, `center` |
@@ -1070,7 +1070,9 @@ ADR-203). Подпись длиннее 80 символов валидатор �
 
 - `number` / `integer` — `Intl.NumberFormat('ru-RU')`: `1 356 707 500`;
 - `percent` — значение × 100, `decimals` (по умолчанию 1) знаков, запятая: `0,205 → 20,5 %`;
-- `currency` и `date` пока не реализованы рендерером — выводятся как строка;
+- `bool` (тип колонки `type: "bool"`) — символы `✓` для true и `✗` для false; принимаются
+  `true/false`, `t/f`, `1/0`, `yes/no`, `on/off`; пустое значение остаётся пустым,
+  нераспознанное печатается как есть (ADR-211);
 - колонка с `aggregate` форматируется как число, даже без `format`;
 - пустое значение в агрегатной/вычисляемой колонке печатается как `—` (или `nullText`).
 
@@ -1441,6 +1443,8 @@ hex или из `styles.palette`, `columns.<поле>.format` — только �
 | `prefix`, `suffix` | до 4 символов | пусто |
 | `negative` | `minus` или `parentheses` | `minus` |
 | `pattern` | шаблон даты: `YYYY`, `YY`, `MM`, `M`, `DD`, `D`, `HH`, `H`, `mm`, `ss` и разделители | нет — `DD.MM.YYYY` (+ `HH:mm`, если есть время) |
+
+Булевы колонки не задают `format`: символы включаются типом `type: "bool"` (ADR-211).
 
 Примеры: `1356707500 → 1 356 707 500`, `{style:'number', decimals:0, suffix:' ₽'} → 58 300 ₽`,
 `{negative:'parentheses'} → (1 500)`, `0.2054 → 20,5 %`, `2026-03-05 → 05.03.2026`,
