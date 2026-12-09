@@ -54,6 +54,12 @@ SQL живёт в шаблоне: `datasets.<key>.sql` для данных и `p
 
 ## 2. Шаблон
 
+Проще начать из админки: «Создать» даёт скелет (ADR-206) — все секции шаблона на месте
+(`description`, `pageWidth: "full"`, `params`, `datasets`, `connections`, `styles`, `public`,
+`accessRoles`, `autoLoad`, `folder`, `tags`, `refreshSeconds`, `live`), секции данных пустые,
+плюс один текстовый блок с названием. Параметры, SQL наборов и остальные блоки автор добавляет сам.
+Ниже — минимальный рабочий пример с данными, чтобы видеть, как секции заполняются.
+
 `backend/templates/<id>.json` — минимальный рабочий пример:
 
 ```json
@@ -175,6 +181,7 @@ REP_E2E=1 ./scripts/check.sh     # всё вместе: conan, запрещён�
 | `backend/templates/*.json` | SQL наборов данных и справочников — внутри шаблонов |
 | `backend/templates/*.json` | шаблоны (источник в репозитории) |
 | `frontend/src/template/schema.js` | канон JSON Schema |
+| `frontend/src/admin/skeletonTemplate.js` | скелет тела нового отчёта из админки (ADR-206) |
 | `frontend/src/template/validate.js` | семантический валидатор |
 | `db/load-examples.sh` | загрузка шаблонов прямо в БД (psql, без сервера и API) |
 | `scripts/templates-push.mjs` | загрузка шаблонов через админский API (нужен запущенный сервер) |

@@ -829,6 +829,42 @@ test('админка показывает параметры (без SQL) и п�
   expect(selection).toContain('cost_center')
 })
 
+test('создание отчёта: скелет с пустыми params и datasets (ADR-206)', async ({ page, request }) => {
+  const id = 'skeleton-e2e'
+  await request.delete(`/api/reports/${id}`)
+
+  await page.goto('/admin.html')
+  await page.getByRole('button', { name: 'Создать' }).first().click()
+  const dialog = page.locator('.dialog')
+  await dialog.locator('input').first().fill(id)
+  await dialog.locator('input').nth(1).fill('Скелет e2e')
+  await dialog.getByRole('button', { name: 'Создать' }).click()
+
+  // в редакторе — скелет с пустыми секциями, а не только текст
+  await expect(page.locator('.cm-content')).toContainText('"params": []')
+
+  const saved = await (await request.get(`/api/admin/reports/${id}`)).json()
+  expect(saved.version).toBe(2)
+  expect(saved.pageWidth).toBe('full')
+  expect(saved.params).toEqual([])
+  expect(saved.datasets).toEqual({})
+  expect(saved.connections).toEqual({})
+  expect(saved.styles).toEqual({})
+  expect(saved.blocks).toEqual([{ type: 'text', text: 'Скелет e2e' }])
+
+  // скелет проходит «Проверить» без ошибок и предупреждений
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await expect(page.locator('.status')).toContainText('Проверка пройдена: ошибок нет')
+
+  // отчёт открывается без ошибки «не задан набор данных» и показывает текстовый блок
+  await page.goto(`/report.html?report=${id}`)
+  await expect(page.locator('.error')).toHaveCount(0)
+  await expect(page.locator('.meta')).toContainText('шаблон v2')
+  await expect(page.locator('p.text').first()).toContainText('Скелет e2e')
+
+  await request.delete(`/api/reports/${id}`)
+})
+
 test('экспорт в Excel: файл со шапкой, числами и листом параметров', async ({ page }) => {
   await page.goto('/report.html?report=sales-summary&from=2026-03-01&to=2026-03-10')
   await expect(page.locator('.meta')).toContainText('строк')

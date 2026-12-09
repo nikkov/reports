@@ -350,7 +350,8 @@
         </label>
         <p v-if="form.error" class="banner err">{{ form.error }}</p>
         <p class="muted small">
-          Будет создан минимальный шаблон с одним текстовым блоком — дальше отредактируйте JSON в редакторе.
+          Будет создан скелет: все секции шаблона на месте, данные (params, datasets, connections,
+          styles) пустые, один текстовый блок с названием — дальше заполните JSON в редакторе.
         </p>
         <div class="dialog-actions">
           <button type="button" class="btn" @click="closeModal">Отмена</button>
@@ -423,6 +424,7 @@ import { EditorView, keymap } from '@codemirror/view'
 import { indentWithTab } from '@codemirror/commands'
 import { StreamLanguage } from '@codemirror/language'
 import { datasetSpec, listEditableDatasets, setDatasetSql, setDatasetSpec, sqlInfo } from './datasetSql.js'
+import { skeletonTemplate } from './skeletonTemplate.js'
 import { resolveDefaultValue } from '../template/dates.js'
 import { json, jsonParseLinter } from '@codemirror/lang-json'
 import { lintGutter, linter } from '@codemirror/lint'
@@ -1443,12 +1445,9 @@ async function createReport() {
     return
   }
   form.busy = true
-  const body = {
-    version: 1,
-    id: form.id,
-    title: form.title,
-    blocks: [{ type: 'text', text: form.title }]
-  }
+  // Скелет (ADR-206): обязательные ключи, пустые params/datasets и один текстовый блок
+  // с названием — автор видит, куда добавлять параметры, запросы и блоки.
+  const body = skeletonTemplate(form.id, form.title)
   try {
     await api.createReport(form.id, form.title, body)
     const id = form.id

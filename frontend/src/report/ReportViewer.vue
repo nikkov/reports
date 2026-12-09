@@ -360,7 +360,10 @@ async function load() {
       (b) => b.type === 'table' || b.type === 'chart' || b.type === 'kpi'
     )
     const keys = [...new Set(blocks.map((b) => b.dataKey || ''))]
-    if (!keys.length) keys.push('') // шаблон без блоков данных — запросим первый набор
+    // Шаблон без наборов данных (скелет, ADR-206): запрашивать нечего, страница показывает
+    // только текстовые блоки — иначе первый же запрос даёт 422 «не задан набор данных».
+    const hasDatasets = Object.keys(template.value?.datasets || {}).length > 0
+    if (!keys.length && hasDatasets) keys.push('') // шаблон без блоков данных — запросим первый набор
     const loaded = {}
     for (const key of keys) {
       const block = blocks.find((b) => (b.dataKey || '') === key)
