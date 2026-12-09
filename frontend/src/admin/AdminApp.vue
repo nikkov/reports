@@ -464,9 +464,7 @@ import { StreamLanguage } from '@codemirror/language'
 import { datasetSpec, listEditableDatasets, setDatasetSql, setDatasetSpec, sqlInfo } from './datasetSql.js'
 import { skeletonTemplate } from './skeletonTemplate.js'
 import {
-  PROPERTY_TITLES,
   SECTION_TITLES,
-  arrayPropertyOnLine,
   buildInsertion,
   columnSnippet,
   declaredDatasetColumns,
@@ -474,14 +472,19 @@ import {
   nameField,
   parseColumnContext,
   parseContext,
-  parsePropertyContext,
-  propertyItems,
   rootMenuItems,
   sectionValue,
   snippetFor,
   suggestedName,
   validateName
 } from './templateMenu.js'
+import {
+  PROPERTY_TITLES,
+  arrayPropertyOnLine,
+  mapKeyProblem,
+  parsePropertyContext,
+  propertyItems
+} from './templateProperties.js'
 import { resolveDefaultValue } from '../template/dates.js'
 import { json, jsonParseLinter } from '@codemirror/lang-json'
 import { lintGutter, linter } from '@codemirror/lint'
@@ -885,6 +888,22 @@ function pickAddItem(item) {
     return
   }
   if (section === 'properties') {
+    // Запись map-объекта с произвольным ключом: сначала спрашиваем ключ.
+    if (item.mapEntry && item.prompt) {
+      nameForm.title = item.prompt
+      nameForm.section = 'mapKey'
+      nameForm.itemId = item.id
+      nameForm.context = context
+      nameForm.pendingItem = item
+      nameForm.value = ''
+      nameForm.error = ''
+      modal.value = 'name'
+      nextTick(() => {
+        nameInput.value?.focus()
+        nameInput.value?.select()
+      })
+      return
+    }
     applyProperty(context, item)
     return
   }
@@ -907,6 +926,17 @@ function pickAddItem(item) {
 }
 
 function submitNameForm() {
+  if (nameForm.section === 'mapKey') {
+    const problem = mapKeyProblem(nameForm.value, (nameForm.context && nameForm.context.existing) || [])
+    if (problem) {
+      nameForm.error = problem
+      return
+    }
+    const { context, pendingItem } = nameForm
+    modal.value = ''
+    applyProperty(context, pendingItem, nameForm.value)
+    return
+  }
   const problem = validateName(nameForm.section, nameForm.value, templateObject() || {})
   if (problem) {
     nameForm.error = problem
@@ -1023,7 +1053,7 @@ function applyColumn(context, item) {
   setStatus(`Добавлено: колонка ${item.field}`)
 }
 
-// === Свойства объектов (ADR-209) ===
+// === Свойства объектов (ADR-209, вложенные уровни — ADR-210) ===
 function openPropertyMenu(context, event) {
   const tpl = templateObject()
   if (!tpl) return
@@ -1031,7 +1061,7 @@ function openPropertyMenu(context, event) {
   event.preventDefault()
   addMenu.section = 'properties'
   addMenu.context = context
-  addMenu.title = PROPERTY_TITLES[context.propertyKind] || 'Свойства'
+  addMenu.title = PROPERTY_TITLES[context.defKey] || 'Свойства'
   addMenu.items = items.length
     ? items
     : [{ id: 'empty', label: 'Все свойства уже заданы', disabled: 'добавьте вручную' }]
@@ -1040,10 +1070,11 @@ function openPropertyMenu(context, event) {
   addMenu.open = true
 }
 
-function applyProperty(context, item) {
+function applyProperty(context, item, mapKey) {
   if (!view) return
   const doc = view.state.doc.toString()
-  const ins = buildInsertion(doc, context, item.name, item.value)
+  const name = item.mapEntry ? mapKey || item.key : item.name
+  const ins = buildInsertion(doc, context, name, item.value)
   view.dispatch({
     changes: { from: ins.from, to: ins.to, insert: ins.insert },
     selection: { anchor: Math.min(ins.anchor, ins.from + ins.insert.length) },
@@ -1052,7 +1083,7 @@ function applyProperty(context, item) {
   view.focus()
   refreshCheckParams()
   refreshSqlDatasets()
-  setStatus(`Добавлено свойство: ${item.name}`)
+  setStatus(`Добавлено свойство: ${name}`)
 }
 
 function setSqlDoc(value) {
@@ -1268,7 +1299,7 @@ const form = reactive({ id: '', title: '', error: '', busy: false })
 // Контекстное меню добавления (ADR-207): раздел под курсором, пункты и координаты клика.
 const addMenu = reactive({ open: false, x: 0, y: 0, section: '', title: '', items: [], context: null })
 // Диалог имени нового элемента: параметры, наборы и соединения спрашивают ключ до вставки.
-const nameForm = reactive({ value: '', error: '', title: '', section: '', itemId: '', context: null })
+const nameForm = reactive({ value: '', error: '', title: '', section: '', itemId: '', context: null, pendingItem: null })
 const nameInput = ref(null)
 const deleteTarget = ref(null)
 const createIdInput = ref(null)

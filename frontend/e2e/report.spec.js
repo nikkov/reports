@@ -939,9 +939,9 @@ test('контекстное меню: добавление в разделы ш
   await page.getByRole('button', { name: 'Проверить', exact: true }).click()
   await expect(page.locator('.status')).toContainText('Проверка пройдена: ошибок нет')
 
-  // в корне шаблона меню предлагает секции (все уже есть — пункты неактивны)
+  // в корне шаблона меню свойств шаблона (секции и необязательные поля)
   await rightClick('"title": "Меню e2e"')
-  await expect(page.locator('.cm-add-menu')).toContainText('Добавить секцию')
+  await expect(page.locator('.cm-add-menu')).toContainText('Свойства шаблона')
   await page.keyboard.press('Escape')
   await expect(page.locator('.cm-add-menu')).toHaveCount(0)
 
@@ -1075,6 +1075,81 @@ test('контекстное меню: свойства колонки (ADR-209)
   await rightClick('"columns"')
   await expect(page.locator('.cm-add-menu')).toContainText('Добавить колонку')
   await page.keyboard.press('Escape')
+
+  await request.delete(`/api/reports/${id}`)
+})
+
+test('контекстное меню: вложенные свойства styles (ADR-210)', async ({ page, request }) => {
+  const id = 'styles-props-e2e'
+  const body = {
+    version: 2,
+    id,
+    title: 'Стили e2e',
+    params: [],
+    datasets: { d: { sql: 'SELECT 1 AS x, 2 AS y' } },
+    connections: {},
+    blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X' }] }],
+    styles: {},
+    tags: [],
+    accessRoles: []
+  }
+  await request.delete(`/api/reports/${id}`)
+  expect((await request.post('/api/reports', { data: { id, body } })).ok()).toBeTruthy()
+
+  await page.goto('/admin.html')
+  await page.locator('.search').fill(id)
+  await page.locator(`[data-report=${id}] .report-main`).click()
+  await expect(page.locator('.cm-content')).toContainText('"styles"')
+
+  const rightClick = async (needle) => {
+    const point = await page.evaluate((text) => {
+      const scroller = document.querySelector('.cm-scroller')
+      if (scroller) scroller.scrollTop = scroller.scrollHeight
+      const line = [...document.querySelectorAll('.cm-line')].find((el) => el.textContent.includes(text))
+      if (!line) return null
+      const r = line.getBoundingClientRect()
+      return { x: r.left + 18, y: r.top + r.height / 2 }
+    }, needle)
+    expect(point, `строка ${needle}`).toBeTruthy()
+    await page.waitForTimeout(100)
+    await page.mouse.click(point.x, point.y, { button: 'right' })
+  }
+
+  // styles → columns: пустая карта, затем колонка стилей и её свойство
+  await rightClick('"styles": {}')
+  await expect(page.locator('.cm-add-menu')).toContainText('Свойства стилей')
+  await page.getByRole('button', { name: 'columns: {}', exact: true }).click()
+  await expect(page.locator('.status')).toContainText('Добавлено свойство: columns')
+
+  await rightClick('"columns": {}')
+  await expect(page.locator('.cm-add-menu')).toContainText('Стили колонок')
+  await page.getByRole('button', { name: 'Колонка x: {}', exact: true }).click()
+
+  await rightClick('"x": {}')
+  await expect(page.locator('.cm-add-menu')).toContainText('Свойства колонки стилей')
+  await page.getByRole('button', { name: 'width: 120', exact: true }).click()
+
+  // styles → font: свойства вложенного объекта шрифта
+  await rightClick('"styles": {')
+  await expect(page.locator('.cm-add-menu')).toContainText('Свойства стилей')
+  await page.getByRole('button', { name: 'font: {"size":13}', exact: true }).click()
+  await rightClick('"font": {')
+  await expect(page.locator('.cm-add-menu')).toContainText('Свойства шрифта')
+  await page.getByRole('button', { name: 'family: "Inter"', exact: true }).click()
+
+  // styles → palette: ключ цвета спрашивается диалогом
+  await rightClick('"styles": {')
+  await page.getByRole('button', { name: 'palette: {}', exact: true }).click()
+  await rightClick('"palette": {}')
+  await expect(page.locator('.cm-add-menu')).toContainText('Палитра')
+  await page.getByRole('button', { name: 'Цвет: добавить…', exact: true }).click()
+  const dialog = page.locator('.dialog')
+  await expect(dialog).toContainText('Ключ цвета')
+  await dialog.locator('input').fill('accent')
+  await dialog.getByRole('button', { name: 'Добавить' }).click()
+
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await expect(page.locator('.status')).toContainText('Проверка пройдена: ошибок нет')
 
   await request.delete(`/api/reports/${id}`)
 })
