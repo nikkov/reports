@@ -466,8 +466,11 @@ import { skeletonTemplate } from './skeletonTemplate.js'
 import {
   SECTION_TITLES,
   buildInsertion,
+  columnSnippet,
+  declaredDatasetColumns,
   menuItems,
   nameField,
+  parseColumnContext,
   parseContext,
   rootMenuItems,
   sectionValue,
@@ -827,7 +830,14 @@ function onEditorContextMenu(event, editorView) {
   if (!tpl) return false // битый JSON — оставляем браузерное меню
   const pos = editorView.posAtCoords({ x: event.clientX, y: event.clientY })
   if (pos == null) return false
-  const context = parseContext(editorView.state.doc.toString(), pos)
+  const docText = editorView.state.doc.toString()
+  // Колонки таблицы (ADR-208): пункты — колонки набора, а не элементы blocks.
+  const columnContext = parseColumnContext(docText, pos)
+  if (columnContext) {
+    openColumnMenu(columnContext, event)
+    return true
+  }
+  const context = parseContext(docText, pos)
   if (!context) return false
   const items = context.section === 'root' ? rootMenuItems(tpl) : menuItems(context.section, tpl)
   if (!items.length) return false
@@ -857,6 +867,10 @@ function pickAddItem(item) {
   if (item.disabled) return
   const { section, context } = addMenu
   closeAddMenu()
+  if (section === 'columns') {
+    applyColumn(context, item)
+    return
+  }
   if (nameField(section)) {
     // Параметр, набор, соединение, тег и роль спрашивают имя/значение до вставки (ADR-207).
     nameForm.title = item.label
@@ -906,6 +920,90 @@ function applyAddSnippet(section, itemId, context, name, label) {
   refreshCheckParams()
   refreshSqlDatasets()
   setStatus(`Добавлено: ${label || SECTION_TITLES[section] || section}`)
+}
+
+// === Колонки таблицы (ADR-208) ===
+// Колонки SQL-набора узнаём серверной проверкой (как «Проверить SQL»): те же параметры
+// по умолчанию и соединения из шаблона. REST и join отдают объявленные columns.
+const datasetColumnsCache = new Map()
+let columnMenuSeq = 0
+
+function checkParamValues(tpl) {
+  const values = {}
+  for (const def of tpl.params || []) {
+    const value = resolveDefaultValue(def)
+    if (value !== '' && value !== undefined && value !== null) values[def.name] = value
+  }
+  return values
+}
+
+async function datasetColumns(tpl, dataKey) {
+  const ds = (tpl.datasets || {})[dataKey]
+  if (!ds) return { error: `набор «${dataKey}» не объявлен` }
+  if (ds.rest || ds.join) return { columns: declaredDatasetColumns(ds) }
+  if (!ds.sql) return { error: 'у набора нет SQL или объявленных колонок' }
+  const params = checkParamValues(tpl)
+  const cacheKey = JSON.stringify([dataKey, ds.sql, params, tpl.connections || {}])
+  if (datasetColumnsCache.has(cacheKey)) return datasetColumnsCache.get(cacheKey)
+  try {
+    const res = await api.checkSql(ds.sql, {
+      connections: tpl.connections || {},
+      connection: ds.connection || '',
+      params
+    })
+    const result = { columns: (res.columns || []).map((c) => ({ field: c.name, type: c.type })) }
+    datasetColumnsCache.set(cacheKey, result)
+    return result
+  } catch (e) {
+    return { error: e.message || 'не удалось выполнить запрос набора' }
+  }
+}
+
+async function openColumnMenu(context, event) {
+  const tpl = templateObject()
+  if (!tpl) return
+  const seq = ++columnMenuSeq
+  event.preventDefault()
+  addMenu.section = 'columns'
+  addMenu.context = context
+  addMenu.title = 'Добавить колонку'
+  addMenu.items = [{ id: 'loading', label: 'Загружаю колонки набора…', disabled: 'подождите' }]
+  addMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 300))
+  addMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 90))
+  addMenu.open = true
+  const result = context.dataKey
+    ? await datasetColumns(tpl, context.dataKey)
+    : { error: 'у таблицы нет dataKey — выберите набор данных' }
+  // пока шёл запрос, меню могли закрыть или открыть в другом месте
+  if (seq !== columnMenuSeq || !addMenu.open || addMenu.section !== 'columns') return
+  if (result.error) {
+    addMenu.items = [{ id: 'error', label: result.error, disabled: 'исправьте набор данных' }]
+    return
+  }
+  const used = new Set(context.usedFields)
+  const free = (result.columns || []).filter((col) => col.field && !used.has(col.field))
+  addMenu.items = free.length
+    ? free.map((col) => ({
+        id: `column:${col.field}`,
+        label: `${col.field} · ${col.type || 'text'}`,
+        disabled: null,
+        field: col.field,
+        type: col.type
+      }))
+    : [{ id: 'empty', label: 'Все колонки набора уже добавлены', disabled: 'добавьте колонку вручную' }]
+}
+
+function applyColumn(context, item) {
+  if (!view) return
+  const doc = view.state.doc.toString()
+  const ins = buildInsertion(doc, context, null, columnSnippet(item.field, item.type))
+  view.dispatch({
+    changes: { from: ins.from, to: ins.to, insert: ins.insert },
+    selection: { anchor: Math.min(ins.anchor, ins.from + ins.insert.length) },
+    scrollIntoView: true
+  })
+  view.focus()
+  setStatus(`Добавлено: колонка ${item.field}`)
 }
 
 function setSqlDoc(value) {
@@ -1818,6 +1916,9 @@ onMounted(() => {
         EditorView.updateListener.of((update) => {
           if (!update.docChanged || suppressUpdate) return
           text.value = update.state.doc.toString()
+          // Колонки набора зависят от SQL и параметров — после правки кэш неактуален.
+          datasetColumnsCache.clear()
+          if (addMenu.open) closeAddMenu()
         }),
         EditorView.theme({
           '&': { height: '100%', fontSize: '13px', backgroundColor: 'var(--rep-surface)' },

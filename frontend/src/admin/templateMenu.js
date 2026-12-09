@@ -332,3 +332,133 @@ export function validateName(section, name, template) {
   if (section === 'connections' && value === 'default') return '«default» — зарезервировано за сервером из окружения'
   return null
 }
+
+// === Колонки таблицы (ADR-208) ===
+// Правый клик внутри columns/children таблицы: пункты — колонки её набора данных.
+// SQL-набор отдаёт колонки через серверную проверку (как «Проверить SQL»), REST и join —
+// из собственных объявленных columns шаблона.
+
+const COLUMN_TYPES = new Set(['int', 'float', 'text', 'date', 'bool'])
+
+function objectValueNode(doc, object, name) {
+  for (let child = object.firstChild; child; child = child.nextSibling) {
+    if (child.name !== 'Property') continue
+    if (propertyName(doc, child) === name) return child.lastChild
+  }
+  return null
+}
+
+function stringNodeValue(doc, node) {
+  if (!node || node.name !== 'String') return ''
+  try {
+    return JSON.parse(doc.slice(node.from, node.to))
+  } catch {
+    return ''
+  }
+}
+
+function enclosingObject(node) {
+  let current = node.parent
+  while (current && current.name !== 'Object') current = current.parent
+  return current
+}
+
+function walkNode(node, visit) {
+  visit(node)
+  for (let child = node.firstChild; child; child = child.nextSibling) walkNode(child, visit)
+}
+
+function detectColumnArray(doc, tree, at) {
+  let node = tree.resolveInner(at, -1)
+  while (node) {
+    if (node.name === 'Property') {
+      const name = propertyName(doc, node)
+      if ((name === 'columns' || name === 'children') && node.lastChild && node.lastChild.name === 'Array') {
+        return node.lastChild
+      }
+    }
+    if (node.name === 'Array' && node.parent && node.parent.name === 'Property') {
+      const name = propertyName(doc, node.parent)
+      if (name === 'columns' || name === 'children') return node
+    }
+    node = node.parent
+  }
+  return null
+}
+
+/**
+ * Контекст «курсор в колонках таблицы»: куда вставить колонку и какие поля уже заняты.
+ * Как и для разделов, правый клик по отступу перед `"columns": [` даёт корень — тогда
+ * пробуем конец той же строки.
+ * @returns {null | {kind: 'Array', valueFrom: number, valueTo: number, dataKey: string, usedFields: string[]}}
+ */
+export function parseColumnContext(doc, pos) {
+  if (!doc || !doc.trim()) return null
+  try {
+    JSON.parse(doc)
+  } catch {
+    return null
+  }
+  let tree
+  try {
+    tree = jsonLanguage.parser.parse(doc)
+  } catch {
+    return null
+  }
+  const at = Math.max(0, Math.min(pos, doc.length - 1))
+  let columnsArray = detectColumnArray(doc, tree, at)
+  if (!columnsArray) {
+    const lineStart = doc.lastIndexOf('\n', Math.max(0, at - 1)) + 1
+    let lineEnd = doc.indexOf('\n', at)
+    if (lineEnd < 0) lineEnd = doc.length
+    if (lineEnd - 1 > lineStart) columnsArray = detectColumnArray(doc, tree, lineEnd - 1)
+  }
+  if (!columnsArray) return null
+  // Ближайший объемлющий объект с type: "table" — блок, чей это массив колонок.
+  let block = enclosingObject(columnsArray)
+  let type = ''
+  while (block) {
+    type = stringNodeValue(doc, objectValueNode(doc, block, 'type'))
+    if (type === 'table') break
+    block = enclosingObject(block)
+  }
+  if (!block || type !== 'table') return null
+  const dataKey = stringNodeValue(doc, objectValueNode(doc, block, 'dataKey'))
+  const topColumns = objectValueNode(doc, block, 'columns')
+  const used = new Set()
+  if (topColumns && topColumns.name === 'Array') {
+    walkNode(topColumns, (n) => {
+      if (n.name !== 'Property' || propertyName(doc, n) !== 'field') return
+      const field = stringNodeValue(doc, n.lastChild)
+      if (field) used.add(field)
+    })
+  }
+  return {
+    kind: 'Array',
+    valueFrom: columnsArray.from,
+    valueTo: columnsArray.to,
+    dataKey,
+    usedFields: [...used]
+  }
+}
+
+const mappedColumnType = (type) => {
+  if (COLUMN_TYPES.has(type)) return type
+  if (type === 'datetime') return 'text'
+  return undefined
+}
+
+/** Колонки REST- и join-набора: объявлены в шаблоне, сервер их не выполняет. */
+export function declaredDatasetColumns(dataset) {
+  const source = dataset && (dataset.rest || dataset.join)
+  if (!source || !Array.isArray(source.columns)) return []
+  return source.columns
+    .filter((col) => col && typeof col.field === 'string' && col.field)
+    .map((col) => ({ field: col.field, type: mappedColumnType(col.type) }))
+}
+
+/** Новая колонка таблицы: поле, подпись по умолчанию и тип, если он есть в схеме. */
+export function columnSnippet(field, type) {
+  const mapped = mappedColumnType(type)
+  return { field, title: field, ...(mapped ? { type: mapped } : {}) }
+}

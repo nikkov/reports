@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest'
 import validateTemplate from '../template/validate.js'
 import {
   buildInsertion,
+  columnSnippet,
+  declaredDatasetColumns,
   menuItems,
   nameField,
+  parseColumnContext,
   parseContext,
   rootMenuItems,
   sectionValue,
@@ -219,5 +222,82 @@ describe('templateMenu: имена', () => {
     expect(validateName('tags', 'x', tpl)).toContain('занято')
     expect(validateName('params', 'ok_name', tpl)).toBeNull()
     expect(nameField('params').prefix).toBe('param')
+  })
+})
+
+describe('templateMenu: колонки таблицы (ADR-208)', () => {
+  const tableDoc = (extra = {}) =>
+    JSON.stringify(
+      {
+        version: 2,
+        id: 'x',
+        title: 'X',
+        params: [],
+        datasets: { d: { sql: 'SELECT 1 AS x, 2 AS y' } },
+        blocks: [
+          {
+            type: 'table',
+            dataKey: 'd',
+            columns: [
+              { field: 'x', title: 'X' },
+              { title: 'Группа', children: [{ field: 'g', title: 'G' }] }
+            ]
+          },
+          { type: 'text', text: 'Текст' }
+        ],
+        ...extra
+      },
+      null,
+      2
+    )
+
+  it('контекст находится в columns и в children', () => {
+    const doc = tableDoc()
+    const columns = parseColumnContext(doc, doc.indexOf('"columns"') + 2)
+    expect(columns.dataKey).toBe('d')
+    expect(columns.usedFields.sort()).toEqual(['g', 'x'])
+    const children = parseColumnContext(doc, doc.indexOf('"children"') + 2)
+    expect(children.valueFrom).toBeGreaterThan(columns.valueFrom)
+    expect(children.usedFields.sort()).toEqual(['g', 'x'])
+  })
+
+  it('правый клик по отступу строки columns — всё равно колонки', () => {
+    const doc = tableDoc()
+    const keyPos = doc.indexOf('"columns"')
+    const lineStart = doc.lastIndexOf('\n', keyPos - 1) + 1
+    expect(parseColumnContext(doc, lineStart + 1).dataKey).toBe('d')
+  })
+
+  it('вне колонок таблицы контекста нет', () => {
+    const doc = tableDoc()
+    expect(parseColumnContext(doc, doc.indexOf('"text": "Текст"') + 2)).toBeNull()
+    expect(parseColumnContext(doc, doc.indexOf('"title": "X"') + 2)).toBeNull()
+    expect(parseColumnContext('{ "columns": [', 3)).toBeNull()
+  })
+
+  it('колонки REST и join берутся из шаблона', () => {
+    expect(declaredDatasetColumns({ rest: { columns: [{ field: 'a', type: 'int' }] } })).toEqual([
+      { field: 'a', type: 'int' }
+    ])
+    expect(declaredDatasetColumns({ join: { columns: [{ field: 'b', type: 'datetime' }] } })).toEqual([
+      { field: 'b', type: 'text' }
+    ])
+    expect(declaredDatasetColumns({ sql: 'SELECT 1' })).toEqual([])
+  })
+
+  it('сниппет колонки: подпись по умолчанию и допустимый тип', () => {
+    expect(columnSnippet('amount', 'int')).toEqual({ field: 'amount', title: 'amount', type: 'int' })
+    expect(columnSnippet('ts', 'datetime')).toEqual({ field: 'ts', title: 'ts', type: 'text' })
+    expect(columnSnippet('x', 'unknown')).toEqual({ field: 'x', title: 'x' })
+  })
+
+  it('вставка колонки проходит валидатор', () => {
+    const doc = tableDoc()
+    const ctx = parseColumnContext(doc, doc.indexOf('"columns"') + 2)
+    const ins = buildInsertion(doc, ctx, null, columnSnippet('y', 'int'))
+    const next = JSON.parse(doc.slice(0, ins.from) + ins.insert + doc.slice(ins.to))
+    const res = validateTemplate(next)
+    expect(res.errors).toEqual([])
+    expect(next.blocks[0].columns.map((c) => c.field || '')).toEqual(['x', '', 'y'])
   })
 })
