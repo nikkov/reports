@@ -1014,6 +1014,71 @@ test('контекстное меню: колонки таблицы из наб
   await request.delete(`/api/reports/${id}`)
 })
 
+test('контекстное меню: свойства колонки (ADR-209)', async ({ page, request }) => {
+  const id = 'props-e2e'
+  const body = {
+    version: 2,
+    id,
+    title: 'Свойства e2e',
+    params: [],
+    datasets: { d: { sql: 'SELECT 1 AS x, 2 AS y' } },
+    connections: {},
+    blocks: [
+      { type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X' }] },
+      { type: 'text', text: 'Свойства e2e' }
+    ],
+    styles: {},
+    tags: [],
+    accessRoles: []
+  }
+  await request.delete(`/api/reports/${id}`)
+  expect((await request.post('/api/reports', { data: { id, body } })).ok()).toBeTruthy()
+
+  await page.goto('/admin.html')
+  await page.locator('.search').fill(id)
+  await page.locator(`[data-report=${id}] .report-main`).click()
+  await expect(page.locator('.cm-content')).toContainText('"field"')
+
+  const rightClick = async (needle) => {
+    let point = null
+    for (let top = 0; top <= 1600 && !point; top += 80) {
+      await page.evaluate((value) => {
+        const scroller = document.querySelector('.cm-scroller')
+        if (scroller) scroller.scrollTop = value
+      }, top)
+      await page.waitForTimeout(30)
+      point = await page.evaluate((text) => {
+        const line = [...document.querySelectorAll('.cm-line')].find((el) => el.textContent.includes(text))
+        if (!line) return null
+        const r = line.getBoundingClientRect()
+        if (r.bottom <= 0 || r.top >= window.innerHeight) return null
+        return { x: r.left + 18, y: r.top + r.height / 2 }
+      }, needle)
+    }
+    expect(point, `строка ${needle}`).toBeTruthy()
+    await page.mouse.click(point.x, point.y, { button: 'right' })
+  }
+
+  // внутри объекта колонки — свойства колонки, уже заданных нет в списке
+  await rightClick('"field"')
+  const menu = page.locator('.cm-add-menu')
+  await expect(menu).toContainText('Свойства колонки')
+  await expect(menu).toContainText('group: true')
+  await expect(menu).not.toContainText('field:')
+  await page.getByRole('button', { name: 'group: true', exact: true }).click()
+  await expect(page.locator('.status')).toContainText('Добавлено свойство: group')
+
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click()
+  await expect(page.locator('.status')).toContainText('Проверка пройдена: ошибок нет')
+
+  // на строке массива columns по-прежнему меню колонок набора (ADR-208)
+  await rightClick('"columns"')
+  await expect(page.locator('.cm-add-menu')).toContainText('Добавить колонку')
+  await page.keyboard.press('Escape')
+
+  await request.delete(`/api/reports/${id}`)
+})
+
 test('экспорт в Excel: файл со шапкой, числами и листом параметров', async ({ page }) => {
   await page.goto('/report.html?report=sales-summary&from=2026-03-01&to=2026-03-10')
   await expect(page.locator('.meta')).toContainText('строк')

@@ -464,7 +464,9 @@ import { StreamLanguage } from '@codemirror/language'
 import { datasetSpec, listEditableDatasets, setDatasetSql, setDatasetSpec, sqlInfo } from './datasetSql.js'
 import { skeletonTemplate } from './skeletonTemplate.js'
 import {
+  PROPERTY_TITLES,
   SECTION_TITLES,
+  arrayPropertyOnLine,
   buildInsertion,
   columnSnippet,
   declaredDatasetColumns,
@@ -472,6 +474,8 @@ import {
   nameField,
   parseColumnContext,
   parseContext,
+  parsePropertyContext,
+  propertyItems,
   rootMenuItems,
   sectionValue,
   snippetFor,
@@ -831,6 +835,15 @@ function onEditorContextMenu(event, editorView) {
   const pos = editorView.posAtCoords({ x: event.clientX, y: event.clientY })
   if (pos == null) return false
   const docText = editorView.state.doc.toString()
+  // Свойства объекта (ADR-209): курсор внутри колонки/блока/параметра/набора/соединения/styles.
+  // На строке имени массива («columns», «blocks»…) работает меню раздела, а не свойств.
+  if (!arrayPropertyOnLine(docText, pos)) {
+    const propertyContext = parsePropertyContext(docText, pos)
+    if (propertyContext) {
+      openPropertyMenu(propertyContext, event)
+      return true
+    }
+  }
   // Колонки таблицы (ADR-208): пункты — колонки набора, а не элементы blocks.
   const columnContext = parseColumnContext(docText, pos)
   if (columnContext) {
@@ -869,6 +882,10 @@ function pickAddItem(item) {
   closeAddMenu()
   if (section === 'columns') {
     applyColumn(context, item)
+    return
+  }
+  if (section === 'properties') {
+    applyProperty(context, item)
     return
   }
   if (nameField(section)) {
@@ -1004,6 +1021,38 @@ function applyColumn(context, item) {
   })
   view.focus()
   setStatus(`Добавлено: колонка ${item.field}`)
+}
+
+// === Свойства объектов (ADR-209) ===
+function openPropertyMenu(context, event) {
+  const tpl = templateObject()
+  if (!tpl) return
+  const items = propertyItems(context, tpl)
+  event.preventDefault()
+  addMenu.section = 'properties'
+  addMenu.context = context
+  addMenu.title = PROPERTY_TITLES[context.propertyKind] || 'Свойства'
+  addMenu.items = items.length
+    ? items
+    : [{ id: 'empty', label: 'Все свойства уже заданы', disabled: 'добавьте вручную' }]
+  addMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - 300))
+  addMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - 48 - addMenu.items.length * 34))
+  addMenu.open = true
+}
+
+function applyProperty(context, item) {
+  if (!view) return
+  const doc = view.state.doc.toString()
+  const ins = buildInsertion(doc, context, item.name, item.value)
+  view.dispatch({
+    changes: { from: ins.from, to: ins.to, insert: ins.insert },
+    selection: { anchor: Math.min(ins.anchor, ins.from + ins.insert.length) },
+    scrollIntoView: true
+  })
+  view.focus()
+  refreshCheckParams()
+  refreshSqlDatasets()
+  setStatus(`Добавлено свойство: ${item.name}`)
 }
 
 function setSqlDoc(value) {

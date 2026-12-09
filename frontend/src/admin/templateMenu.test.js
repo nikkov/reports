@@ -6,8 +6,11 @@ import {
   declaredDatasetColumns,
   menuItems,
   nameField,
+  arrayPropertyOnLine,
   parseColumnContext,
   parseContext,
+  parsePropertyContext,
+  propertyItems,
   rootMenuItems,
   sectionValue,
   snippetFor,
@@ -299,5 +302,113 @@ describe('templateMenu: колонки таблицы (ADR-208)', () => {
     const res = validateTemplate(next)
     expect(res.errors).toEqual([])
     expect(next.blocks[0].columns.map((c) => c.field || '')).toEqual(['x', '', 'y'])
+  })
+})
+
+describe('templateMenu: свойства объектов (ADR-209)', () => {
+  const base = (over = {}) => ({
+    version: 2,
+    id: 'x',
+    title: 'X',
+    params: [],
+    datasets: { d: { sql: 'SELECT 1 AS x, 2 AS y' } },
+    connections: {},
+    blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X' }] }],
+    styles: {},
+    ...over
+  })
+  const ctxAt = (tpl, needle) => {
+    const doc = JSON.stringify(tpl, null, 2)
+    const pos = doc.indexOf(needle) + 2
+    return { doc, ctx: parsePropertyContext(doc, pos) }
+  }
+
+  it('вид объекта определяется по месту в шаблоне', () => {
+    expect(ctxAt(base(), '"field"').ctx.propertyKind).toBe('column')
+    expect(ctxAt(base(), '"dataKey"').ctx.propertyKind).toBe('block')
+    expect(ctxAt(base(), '"sql"').ctx.propertyKind).toBe('dataset')
+    expect(ctxAt(base({ params: [{ name: 'p', type: 'date', source: { kind: 'date' } }] }), '"name": "p"').ctx.propertyKind).toBe('param')
+    expect(ctxAt(base({ connections: { pg: { kind: 'postgres', host: '${PGHOST}', database: 'x', user: 'u', passwordEnv: 'P' } } }), '"kind": "postgres"').ctx.propertyKind).toBe('connection')
+    expect(ctxAt(base({ styles: { preset: 'print' } }), '"preset"').ctx.propertyKind).toBe('styles')
+  })
+
+  it('на строке имени массива свойства не предлагаются', () => {
+    const tpl = base()
+    const doc = JSON.stringify(tpl, null, 2)
+    const pos = doc.indexOf('"columns"') + 2
+    expect(parsePropertyContext(doc, pos)).toBeNull()
+    expect(arrayPropertyOnLine(doc, pos)).toBe(true)
+    expect(arrayPropertyOnLine(doc, doc.indexOf('"dataKey"') + 2)).toBe(false)
+  })
+
+  it('в колонке предлагаются только незаданные свойства', () => {
+    const { ctx } = ctxAt(base(), '"field"')
+    const items = propertyItems(ctx, base())
+    const names = items.map((i) => i.name)
+    expect(names).toContain('group')
+    expect(names).toContain('aggregate')
+    expect(names).toContain('width')
+    expect(names).not.toContain('field')
+    expect(names).not.toContain('title')
+    // subtotal только у групповой колонки
+    expect(names).not.toContain('subtotal')
+    const grouped = base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', group: true }] }] })
+    const groupedCtx = ctxAt(grouped, '"field"').ctx
+    expect(propertyItems(groupedCtx, grouped).map((i) => i.name)).toContain('subtotal')
+    // у колонки-группы с children свойств не предлагаем
+    const parent = base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ title: 'G', group: true, children: [{ field: 'x', title: 'X' }] }] }] })
+    expect(propertyItems(ctxAt(parent, '"group"').ctx, parent)).toEqual([])
+  })
+
+  it('зависимые свойства диаграмм и параметров', () => {
+    const pie = base({ blocks: [{ type: 'chart', chartType: 'pie', dataKey: 'd', xField: 'x', yField: 'y' }] })
+    const pieNames = propertyItems(ctxAt(pie, '"chartType"').ctx, pie).map((i) => i.name)
+    expect(pieNames).toContain('donut')
+    expect(pieNames).not.toContain('showValues')
+
+    const lookup = base({ params: [{ name: 'p', type: 'select', source: { kind: 'lookup', dataset: 'd' } }] })
+    const lookupNames = propertyItems(ctxAt(lookup, '"name": "p"').ctx, lookup).map((i) => i.name)
+    expect(lookupNames).toEqual(expect.arrayContaining(['multiple', 'emptyOption', 'required']))
+
+    const date = base({ params: [{ name: 'p', type: 'date', source: { kind: 'date' } }] })
+    const dateNames = propertyItems(ctxAt(date, '"name": "p"').ctx, date).map((i) => i.name)
+    expect(dateNames).not.toContain('multiple')
+    expect(dateNames).not.toContain('emptyOption')
+  })
+
+  it('в наборе соединение предлагается только при объявленных источниках', () => {
+    expect(propertyItems(ctxAt(base(), '"sql"').ctx, base()).map((i) => i.name)).toEqual(['params', 'styles'])
+    const withConn = base({ connections: { pg: { kind: 'postgres', host: '${PGHOST}', database: 'x', user: 'u', passwordEnv: 'P' } } })
+    expect(propertyItems(ctxAt(withConn, '"sql"').ctx, withConn).map((i) => i.name)).toContain('connection')
+  })
+
+  it('каждое предлагаемое свойство даёт валидный шаблон', () => {
+    const cases = [
+      ['column', base(), '"field"'],
+      ['block table', base(), '"dataKey"'],
+      ['block text', base({ blocks: [{ type: 'text', text: 'T' }] }), '"text"'],
+      ['block chart bar', base({ blocks: [{ type: 'chart', chartType: 'bar', dataKey: 'd', xField: 'x', yField: 'y' }] }), '"chartType"'],
+      ['block chart pie', base({ blocks: [{ type: 'chart', chartType: 'pie', dataKey: 'd', xField: 'x', yField: 'y' }] }), '"chartType"'],
+      ['block chart gauge', base({ blocks: [{ type: 'chart', chartType: 'gauge', dataKey: 'd', yField: 'y' }] }), '"chartType"'],
+      ['block kpi', base({ blocks: [{ type: 'kpi', dataKey: 'd', items: [{ title: 'A', valueField: 'x' }] }] }), '"items"'],
+      ['block legend', base({ blocks: [{ type: 'legend', items: [{ label: 'A', color: '#000000' }] }] }), '"items"'],
+      ['block image', base({ blocks: [{ type: 'image', src: '/api/assets/abcdef0123456789', alt: 'x' }] }), '"src"'],
+      ['param date', base({ params: [{ name: 'p', type: 'date', source: { kind: 'date' } }] }), '"name": "p"'],
+      ['param lookup', base({ params: [{ name: 'p', type: 'select', source: { kind: 'lookup', dataset: 'd' } }] }), '"name": "p"'],
+      ['dataset', base(), '"sql"'],
+      ['connection pg', base({ connections: { pg: { kind: 'postgres', host: '${PGHOST}', database: 'x', user: 'u', passwordEnv: 'P' } } }), '"kind": "postgres"'],
+      ['connection rest', base({ connections: { api: { kind: 'rest', baseUrl: 'http://x' } } }), '"kind": "rest"'],
+      ['styles', base({ styles: {} }), '"styles"']
+    ]
+    for (const [label, tpl, needle] of cases) {
+      const { doc, ctx } = ctxAt(tpl, needle)
+      expect(ctx, label).toBeTruthy()
+      for (const item of propertyItems(ctx, tpl)) {
+        const ins = buildInsertion(doc, ctx, item.name, item.value)
+        const next = doc.slice(0, ins.from) + ins.insert + doc.slice(ins.to)
+        const res = validateTemplate(JSON.parse(next))
+        expect(res.errors, `${label}: ${item.name}`).toEqual([])
+      }
+    }
   })
 })
