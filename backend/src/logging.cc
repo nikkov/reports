@@ -24,6 +24,12 @@ Sink &sinkRef() {
     return sink;
 }
 
+// Приёмник аудита пишет в PostgreSQL и при ошибке сам вызывает log::event. Без этого
+// флага получалась бесконечная рекурсия «событие → INSERT → audit_failed → событие»
+// и stack overflow (особенно на Windows с меньшим стеком). Вложенный event пишется
+// в stdout/файл, но приёмник повторно не вызывается.
+thread_local bool insideSink = false;
+
 std::mutex &writeMutex() {
     static std::mutex m;
     return m;
@@ -256,7 +262,16 @@ void event(Level level, Action action, const std::string &user, const std::strin
     // Приёмник читаем под замком, вызываем без него: sink может ходить в БД,
     // и держать мьютекс логгера на время сети нельзя.
     const Sink target = sink();
-    if (target) target(e, ts);
+    if (target && !insideSink) {
+        insideSink = true;
+        try {
+            target(e, ts);
+        } catch (...) {
+            insideSink = false;
+            throw;
+        }
+        insideSink = false;
+    }
 }
 
 } // namespace log

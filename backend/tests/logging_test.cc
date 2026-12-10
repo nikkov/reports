@@ -117,3 +117,17 @@ TEST_CASE("log: уровень из настройки и фильтр REP_LOG_L
     rep::log::setSink(nullptr);
     REQUIRE(seen == 1);
 }
+
+TEST_CASE("log: приёмник не вызывает себя рекурсивно") {
+    int calls = 0;
+    rep::log::setMinLevel(Level::Trace);
+    rep::log::setSink([&](const rep::log::Event &, const std::string &) {
+        ++calls;
+        // именно так ведёт себя аудит при недоступной БД: пишет audit_failed
+        rep::log::event(Level::Warning, Action::AuditFailed, "", "аудит: нет соединения с БД");
+    });
+    rep::log::event(Level::Info, Action::Other, "", "внешнее событие");
+    rep::log::setSink(nullptr);
+    rep::log::setMinLevel(Level::Info);
+    REQUIRE(calls == 1);
+}

@@ -1372,6 +1372,13 @@ test('экспорт в Excel: файл со шапкой, числами и л�
   expect(percents).toBeGreaterThan(0)
   expect(ws.rowCount).toBeGreaterThan(20)
 
+  // умолчания стилей — CSS-переменные; Excel не должен заливать ими всё чёрным (ADR-216)
+  let blackFills = 0
+  ws.eachRow((row) => row.eachCell((cell) => {
+    if (cell.fill?.fgColor?.argb === 'FF000000') blackFills++
+  }))
+  expect(blackFills, 'чёрные заливки в книге').toBe(0)
+
   // сворачивание: два уровня структуры Excel — регион (0→1) и категория (1→2).
   // Опорная строка категории остаётся видимой, её детали уходят на уровень глубже.
   const levels = {}

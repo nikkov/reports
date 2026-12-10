@@ -219,6 +219,18 @@ describe('Excel: плоская таблица без группировки', (
   })
 })
 
+describe('Excel: цвета по умолчанию (ADR-216)', () => {
+  it('книга не заливается чёрным: фон белый, текст тёмный, шапка светлая', async () => {
+    const ws = await sheetOf({})
+    const body = ws.getRow(2).getCell(1)
+    expect(body.fill?.fgColor?.argb).toBe('FFFFFFFF')
+    expect(body.font?.color?.argb).toBe('FF1C1F23')
+    const head = ws.getRow(1).getCell(1)
+    expect(head.fill?.fgColor?.argb).toBe('FFF2F4F7')
+    expect(head.font?.color?.argb).toBe('FF1C1F23')
+  })
+})
+
 describe('Excel: булевы колонки (ADR-211)', () => {
   it('true/false выгружаются символами ✓/✗, пустое остаётся пустым', async () => {
     const b = {

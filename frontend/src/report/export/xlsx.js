@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs'
 import { buildTableModel } from '../../engine/group.js'
 import { formatCell, normalizeFormat } from '../format.js'
 import { ruleStyleFor } from '../rules.js'
+import { cssColorValue } from '../../theme/index.js'
 
 // Листья колонок: заголовки-группы (children) разворачиваются в path для объединений шапки.
 export function leafColumns(block) {
@@ -72,9 +73,9 @@ function zoneStyle(resolved, zone) {
       size: z.font.size,
       bold: Number(z.font.weight) >= 600,
       italic: z.font.style === 'italic',
-      color: { argb: argb(z.colors.text) }
+      color: { argb: argb(z.colors.text, '#000000') }
     },
-    fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(z.colors.background) } },
+    fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(z.colors.background, '#ffffff') } },
     alignment: {
       horizontal: z.align === 'right' ? 'right' : z.align === 'center' ? 'center' : 'left',
       vertical: z.verticalAlign === 'top' ? 'top' : z.verticalAlign === 'bottom' ? 'bottom' : 'middle',
@@ -84,15 +85,45 @@ function zoneStyle(resolved, zone) {
   }
 }
 
-function argb(color) {
-  const hex = String(color || '#000000').replace('#', '')
+// Excel не понимает CSS-переменные. Умолчания styles.js — var(--rep-table-*), и argb()
+// раньше отдавал для них FF000000: все ячейки книги заливались чёрным. Для Excel берём
+// светлые значения токенов (документ не зависит от темы экрана, как и печать); явные
+// hex-цвета шаблона (включая preset dark) остаются как заданы.
+const LIGHT_TOKENS = {
+  '--rep-table-text': '#1c1f23',
+  '--rep-table-bg': '#ffffff',
+  '--rep-table-border': '#dfe3e8',
+  '--rep-table-head-bg': '#f2f4f7',
+  '--rep-table-head-text': '#1c1f23',
+  '--rep-table-stripe': '#f7f9fc',
+  '--rep-table-subtotal-bg': '#f7f9fc'
+}
+
+function resolveExcelColor(color, fallback) {
+  if (typeof color !== 'string') return fallback
+  const token = /^var\(\s*(--[^,)\s]+)\s*(?:,\s*([^)]+))?\)\s*$/.exec(color.trim())
+  if (token) {
+    if (LIGHT_TOKENS[token[1]]) return LIGHT_TOKENS[token[1]]
+    const resolved = cssColorValue(color)
+    if (resolved && !String(resolved).startsWith('var(')) return String(resolved)
+    return token[2] ? token[2].trim() : fallback
+  }
+  return color
+}
+
+function argb(color, fallback = '#000000') {
+  const value = resolveExcelColor(color, fallback)
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(String(value).trim())
+  const hex = rgb
+    ? [rgb[1], rgb[2], rgb[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('')
+    : String(value || '').replace('#', '')
   if (hex.length === 3) return 'FF' + hex.split('').map((c) => c + c).join('').toUpperCase()
   if (hex.length === 6) return 'FF' + hex.toUpperCase()
-  return 'FF000000'
+  return argb(fallback, '#000000')
 }
 
 function borderFor(mode, color) {
-  const side = { style: 'thin', color: { argb: argb(color) } }
+  const side = { style: 'thin', color: { argb: argb(color, '#dfe3e8') } }
   if (mode === 'none') return {}
   if (mode === 'grid') return { top: side, left: side, bottom: side, right: side }
   return { bottom: side }
@@ -264,8 +295,8 @@ function addSheet(wb, block, rows, styles, name) {
           styles.palette
         )
         if (rule) {
-          if (rule.color) cell.font = { ...cell.font, color: { argb: argb(rule.color) } }
-          if (rule.background) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(rule.background) } }
+          if (rule.color) cell.font = { ...cell.font, color: { argb: argb(rule.color, '#000000') } }
+          if (rule.background) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(rule.background, '#ffffff') } }
           if (rule.fontWeight) cell.font = { ...cell.font, bold: Number(rule.fontWeight) >= 600 }
         }
       }
