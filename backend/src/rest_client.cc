@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <set>
 #include <sstream>
 
 #include <cstdio>
@@ -172,6 +173,7 @@ bool parseRestSpec(const Json::Value &rest, RestSpec &out, std::string &error) {
     if (q.isObject()) {
         for (auto it = q.begin(); it != q.end(); ++it) out.query[it.name()] = jsonScalar(*it);
     }
+    out.dedupe = rest.get("dedupe", false).asBool();
     out.method = rest.get("method", "GET").asString();
     if (out.method != "GET" && out.method != "POST") {
         error = "rest.method: допустимо GET или POST";
@@ -488,11 +490,11 @@ Json::Value cellValue(const DatasetRows &rows, size_t rowIdx, size_t colIdx) {
 }
 
 bool renderValue(const Json::Value &tpl, const std::map<std::string, DatasetRows> &sources,
-                 size_t rowIdx, Json::Value &out, std::string &error);
+                 size_t rowIdx, bool dedupe, Json::Value &out, std::string &error);
 
 // Массив из одного элемента с плейсхолдерами — разворот по строкам набора-источника.
 bool renderArray(const Json::Value &tpl, const std::map<std::string, DatasetRows> &sources,
-                 size_t rowIdx, Json::Value &out, std::string &error) {
+                 size_t rowIdx, bool dedupe, Json::Value &out, std::string &error) {
     if (tpl.size() == 1 && hasPlaceholders(tpl[0])) {
         std::string dataset;
         if (!templateDataset(tpl[0], dataset, error)) return false;
@@ -506,9 +508,18 @@ bool renderArray(const Json::Value &tpl, const std::map<std::string, DatasetRows
             // пустой источник: массив остаётся пустым, решение «не звать REST» принимает вызывающий
             return true;
         }
+        std::set<std::string> seen;
         for (size_t r = 0; r < src->rows.size(); ++r) {
             Json::Value item;
-            if (!renderValue(tpl[0], sources, r, item, error)) return false;
+            if (!renderValue(tpl[0], sources, r, dedupe, item, error)) return false;
+            if (dedupe) {
+                // опциональная дедупликация: source-датасет часто содержит ключ несколько раз
+                // (несколько строк левой таблицы), а REST нужен один запрос на значение
+                Json::StreamWriterBuilder wb;
+                wb["indentation"] = "";
+                const std::string key = Json::writeString(wb, item);
+                if (!seen.insert(key).second) continue;
+            }
             out.append(item);
         }
         return true;
@@ -516,14 +527,14 @@ bool renderArray(const Json::Value &tpl, const std::map<std::string, DatasetRows
     out = Json::Value(Json::arrayValue);
     for (const auto &e : tpl) {
         Json::Value item;
-        if (!renderValue(e, sources, rowIdx, item, error)) return false;
+        if (!renderValue(e, sources, rowIdx, dedupe, item, error)) return false;
         out.append(item);
     }
     return true;
 }
 
 bool renderValue(const Json::Value &tpl, const std::map<std::string, DatasetRows> &sources,
-                 size_t rowIdx, Json::Value &out, std::string &error) {
+                 size_t rowIdx, bool dedupe, Json::Value &out, std::string &error) {
     if (isPlaceholder(tpl)) {
         std::string dataset, column;
         parsePlaceholder(tpl.asString(), dataset, column);
@@ -543,12 +554,12 @@ bool renderValue(const Json::Value &tpl, const std::map<std::string, DatasetRows
         out = cellValue(*src, rowIdx, colIdx);
         return true;
     }
-    if (tpl.isArray()) return renderArray(tpl, sources, rowIdx, out, error);
+    if (tpl.isArray()) return renderArray(tpl, sources, rowIdx, dedupe, out, error);
     if (tpl.isObject()) {
         out = Json::Value(Json::objectValue);
         for (auto it = tpl.begin(); it != tpl.end(); ++it) {
             Json::Value item;
-            if (!renderValue(*it, sources, rowIdx, item, error)) return false;
+            if (!renderValue(*it, sources, rowIdx, dedupe, item, error)) return false;
             out[it.name()] = item;
         }
         return true;
@@ -636,11 +647,11 @@ bool renderRestSpec(const RestSpec &spec, const std::map<std::string, DatasetRow
             continue;
         }
         Json::Value value;
-        if (!renderValue(tpl, sources, 0, value, error)) return false;
+        if (!renderValue(tpl, sources, 0, spec.dedupe, value, error)) return false;
         out.query[kv.first] = value.isString() ? value.asString() : jsonScalar(value);
     }
     if (spec.body.isObject() || spec.body.isArray()) {
-        if (!renderValue(spec.body, sources, 0, out.body, error)) return false;
+        if (!renderValue(spec.body, sources, 0, spec.dedupe, out.body, error)) return false;
     } else {
         out.body = spec.body;
     }

@@ -231,3 +231,38 @@ TEST_CASE("rest: вложенные значения читаются по path 
     REQUIRE(rows.rows[0][3] == "2026-12-10T07:30:47Z");
     REQUIRE((rows.rows[1][1] == "0.0" || rows.rows[1][1] == "0"));
 }
+
+TEST_CASE("rest: dedupe убирает повторы в развёрнутом массиве (ADR-217)") {
+    Json::Value rest;
+    rest["path"] = "/api/values";
+    rest["method"] = "POST";
+    rest["dependsOn"].append("keys");
+    Json::Value body(Json::arrayValue);
+    body.append("$keys.value");
+    rest["body"] = body;
+    Json::Value cols;
+    Json::Value c;
+    c["field"] = "value";
+    c["type"] = "text";
+    cols.append(c);
+    rest["columns"] = cols;
+
+    RestSpec spec;
+    std::string err;
+    REQUIRE(rep::parseRestSpec(rest, spec, err));
+
+    DatasetRows keys;
+    keys.columns = {{"value", "text", ""}};
+    keys.rows = {{"4"}, {"4"}, {"5"}, {"4"}};
+    std::map<std::string, DatasetRows> sources{{"keys", keys}};
+
+    RestSpec out;
+    REQUIRE(rep::renderRestSpec(spec, sources, out, err));
+    REQUIRE(out.body.size() == 4); // без флага повторы остаются
+
+    spec.dedupe = true;
+    REQUIRE(rep::renderRestSpec(spec, sources, out, err));
+    REQUIRE(out.body.size() == 2);
+    REQUIRE(out.body[0].asString() == "4");
+    REQUIRE(out.body[1].asString() == "5");
+}

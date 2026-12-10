@@ -3586,6 +3586,21 @@ test('REST с подстановкой из набора: категории и�
   await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible()
 })
 
+// ADR-217: dedupe не отправляет в REST повторяющиеся ключи из набора.
+test('REST dedupe: четыре одинаковых ключа дают четыре строки, а не 16', async ({ page, request }) => {
+  const res = await request.post('/api/report/data', {
+    data: { reportId: 'rest-dedupe', dataset: 'orders_by_region', params: {} }
+  })
+  expect(res.ok()).toBeTruthy()
+  const body = normalizeDataset(await res.json())
+  expect(body.rowCount).toBe(4)
+  expect(body.rows.every((r) => r.label === 'Регион 4')).toBe(true)
+
+  await page.goto('/report.html?report=rest-dedupe')
+  await expect(page.locator('.meta')).toContainText('строк: 4')
+  await expect(page.locator('.rt-table tbody tr.detail')).toHaveCount(4)
+})
+
 // ADR-214: вложенные значения читаются по path из rest.columns.
 test('REST: вложенные значения через path', async ({ page, request }) => {
   const res = await request.post('/api/report/data', {

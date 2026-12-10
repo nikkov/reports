@@ -343,6 +343,10 @@ export default {
           },
           "description": "наборы, из которых берутся значения для query/body (ADR-117)"
         },
+        "dedupe": {
+          "type": "boolean",
+          "description": "не повторять одинаковые элементы при развороте массива из набора (ADR-217)"
+        },
         "rowsPath": {
           "type": "string",
           "description": "путь к массиву строк в ответе: items, data.rows; пусто — корень (ADR-104)"

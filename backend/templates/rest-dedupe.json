@@ -1,0 +1,110 @@
+{
+  "version": 2,
+  "id": "rest-dedupe",
+  "title": "REST: уникальные ключи",
+  "description": "Четыре строки с ключом 4 дают один запрос к REST (dedupe: true) и четыре строки после join, а не 16.",
+  "params": [],
+  "connections": {
+    "crm": {
+      "kind": "rest",
+      "baseUrl": "${CRM_BASE_URL}",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "timeoutMs": 5000,
+      "cacheSeconds": 0,
+      "auth": {
+        "type": "basic",
+        "userEnv": "CRM_USER",
+        "passwordEnv": "CRM_PASSWORD"
+      }
+    }
+  },
+  "datasets": {
+    "orders": {
+      "sql": "SELECT * FROM (VALUES (4, 'A'), (4, 'B'), (4, 'C'), (4, 'D')) AS t(region_id, order_code)"
+    },
+    "regions": {
+      "connection": "crm",
+      "rest": {
+        "method": "POST",
+        "path": "/api/lookup",
+        "dedupe": true,
+        "body": [
+          "$orders.region_id"
+        ],
+        "rowsPath": "items",
+        "columns": [
+          {
+            "field": "key",
+            "type": "text",
+            "title": "Ключ"
+          },
+          {
+            "field": "label",
+            "type": "text",
+            "title": "Регион"
+          }
+        ],
+        "dependsOn": [
+          "orders"
+        ]
+      }
+    },
+    "orders_by_region": {
+      "join": {
+        "left": {
+          "dataset": "orders"
+        },
+        "right": {
+          "dataset": "regions"
+        },
+        "on": [
+          {
+            "left": "region_id",
+            "right": "key",
+            "type": "text"
+          }
+        ],
+        "type": "left",
+        "columns": [
+          {
+            "field": "label",
+            "title": "Регион",
+            "type": "text"
+          }
+        ]
+      }
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Без dedupe четыре строки с ключом 4 отправляют в REST четыре одинаковых ключа; сервис отвечает четырьмя строками, и join даёт 16 строк. С dedupe: true в теле запроса остаётся один ключ 4 — в отчёте четыре строки.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Заказы с регионом из REST",
+      "dataKey": "orders_by_region",
+      "span": 12,
+      "columns": [
+        {
+          "field": "region_id",
+          "title": "Регион ID",
+          "type": "text"
+        },
+        {
+          "field": "order_code",
+          "title": "Заказ",
+          "type": "text"
+        },
+        {
+          "field": "label",
+          "title": "Регион",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}

@@ -155,7 +155,7 @@ const STATIC = {
     columns: {},
     palette: {}
   },
-  rest: { path: '/api', method: 'GET', query: {}, headers: {}, dependsOn: [], rowsPath: '' },
+  rest: { path: '/api', method: 'GET', query: {}, headers: {}, dependsOn: [], dedupe: true, rowsPath: '' },
   restColumn: { path: 'value.dval', type: 'float', title: 'X', as: 'x' },
   join: { type: 'inner' },
   joinKey: { type: 'text' },

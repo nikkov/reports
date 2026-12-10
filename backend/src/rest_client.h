@@ -47,6 +47,7 @@ struct RestSpec {
     std::string rowsPath;                 // items | data.rows | пусто — корень
     std::vector<RestColumn> columns;
     RestPage page;
+    bool dedupe = false; // не повторять одинаковые элементы при развороте массива из набора (ADR-217)
 };
 
 // Разбор datasets.<key>.rest. false + текст ошибки (семантику дополнительно проверяет валидатор).

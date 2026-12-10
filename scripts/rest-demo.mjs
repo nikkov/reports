@@ -138,6 +138,22 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ items, total: items.length, echo: body }))
     return
   }
+  // Поиск по ключам для примера ADR-217: сервис отвечает одной строкой на каждый
+  // присланный ключ, поэтому дубли в запросе размножают результат join.
+  if (url.pathname === '/api/lookup' && req.method === 'POST') {
+    if (!requireBasic(req, res)) return
+    const requestBody = await readJson(req)
+    if (!Array.isArray(requestBody)) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ error: 'expected array body' }))
+      return
+    }
+    requests += 1
+    const items = requestBody.map((key) => ({ key: String(key), label: 'Регион ' + key }))
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ items, total: items.length }))
+    return
+  }
   // Вложенный ответ для примера ADR-214: значения лежат в values[].value.{dval,stat,datetime}.
   // POST принимает тело запроса {"tags": ["meteo:t1", ...]} — так в шаблоне видно и request JSON.
   if (url.pathname === '/api/values' && (req.method === 'GET' || req.method === 'POST')) {
