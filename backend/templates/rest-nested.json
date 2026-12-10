@@ -5,26 +5,76 @@
   "description": "Ответ values[].value.{dval,stat,datetime} превращается в плоскую таблицу: tag, value, state, datetime. Путь к вложенному значению задаёт rest.columns[].path.",
   "params": [],
   "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    },
     "crm": {
       "kind": "rest",
       "baseUrl": "${CRM_BASE_URL}",
-      "headers": { "Accept": "application/json" },
+      "headers": {
+        "Accept": "application/json"
+      },
       "timeoutMs": 5000,
       "cacheSeconds": 0,
-      "auth": { "type": "basic", "userEnv": "CRM_USER", "passwordEnv": "CRM_PASSWORD" }
+      "auth": {
+        "type": "basic",
+        "userEnv": "CRM_USER",
+        "passwordEnv": "CRM_PASSWORD"
+      }
     }
   },
   "datasets": {
+    "tags": {
+      "connection": "main",
+      "sql": "SELECT unnest(ARRAY['meteo:t1','meteo:t2']) AS value"
+    },
     "meteo": {
       "connection": "crm",
       "rest": {
+        "method": "POST",
         "path": "/api/values",
+        "body": {
+          "tags": [
+            "$tags.value"
+          ]
+        },
         "rowsPath": "values",
         "columns": [
-          { "field": "tag", "type": "text", "title": "Тег" },
-          { "field": "value", "path": "value.dval", "type": "float", "title": "Значение" },
-          { "field": "state", "path": "value.stat", "type": "int", "title": "Состояние" },
-          { "field": "datetime", "path": "value.datetime", "type": "datetime", "title": "Дата" }
+          {
+            "field": "tag",
+            "type": "text",
+            "title": "Тег"
+          },
+          {
+            "field": "value",
+            "path": "value.dval",
+            "type": "float",
+            "title": "Значение"
+          },
+          {
+            "field": "state",
+            "path": "value.stat",
+            "type": "int",
+            "title": "Состояние"
+          },
+          {
+            "field": "datetime",
+            "path": "value.datetime",
+            "type": "datetime",
+            "title": "Дата"
+          }
+        ],
+        "dependsOn": [
+          "tags"
         ]
       }
     }
@@ -41,10 +91,34 @@
       "dataKey": "meteo",
       "span": 12,
       "columns": [
-        { "field": "tag", "title": "Тег", "type": "text" },
-        { "field": "value", "title": "Значение", "type": "float", "format": { "style": "number", "decimals": 6 } },
-        { "field": "state", "title": "Состояние", "type": "int" },
-        { "field": "datetime", "title": "Дата", "type": "date", "format": { "style": "date", "pattern": "DD.MM.YYYY HH:mm" } }
+        {
+          "field": "tag",
+          "title": "Тег",
+          "type": "text"
+        },
+        {
+          "field": "value",
+          "title": "Значение",
+          "type": "float",
+          "format": {
+            "style": "number",
+            "decimals": 6
+          }
+        },
+        {
+          "field": "state",
+          "title": "Состояние",
+          "type": "int"
+        },
+        {
+          "field": "datetime",
+          "title": "Дата",
+          "type": "date",
+          "format": {
+            "style": "date",
+            "pattern": "DD.MM.YYYY HH:mm"
+          }
+        }
       ]
     }
   ]

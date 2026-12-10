@@ -510,14 +510,22 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
 
 #### Вложенные значения REST (path, ADR-214)
 
-Если сервис отдаёт массив объектов с вложенным объектом, значения читаются через `path`:
+В шаблоне задаются **две разные вещи**: JSON запроса (`rest.body` для POST или `rest.query` для GET)
+и правила разбора JSON ответа (`rowsPath` + `path` колонок). Полный фрагмент — с телом запроса:
 
 ```json
 "datasets": {
+  "tags": {
+    "connection": "main",
+    "sql": "SELECT unnest(ARRAY['meteo:t1','meteo:t2']) AS value"
+  },
   "meteo": {
     "connection": "crm",
     "rest": {
+      "method": "POST",
       "path": "/api/values",
+      "body": { "tags": ["$tags.value"] },
+      "dependsOn": ["tags"],
       "rowsPath": "values",
       "columns": [
         { "field": "tag",      "type": "text" },
@@ -527,6 +535,26 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
       ]
     }
   }
+}
+```
+
+Такой `body` уйдёт в сервис как JSON запроса; `["$tags.value"]` развернётся по строкам набора
+`tags` (ADR-117):
+
+```json
+{ "tags": ["meteo:t1", "meteo:t2"] }
+```
+
+Сервис отвечает вложенной структурой; `rowsPath: "values"` выбирает массив строк, а `path`
+каждой колонки — значение внутри строки:
+
+```json
+{
+  "result": { "ok": true },
+  "values": [
+    { "tag": "meteo:t1", "value": { "dval": -5.55086612701416, "stat": 0, "datetime": "2026-12-10T07:30:47Z" } },
+    { "tag": "meteo:t2", "value": { "dval": 0, "stat": 0, "datetime": "2018-09-14T03:24:41Z" } }
+  ]
 }
 ```
 

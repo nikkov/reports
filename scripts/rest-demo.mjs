@@ -138,18 +138,25 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ items, total: items.length, echo: body }))
     return
   }
-  // Вложенный ответ для примера ADR-214: значения лежат в values[].value.{dval,stat,datetime}
-  if (url.pathname === '/api/values' && req.method === 'GET') {
+  // Вложенный ответ для примера ADR-214: значения лежат в values[].value.{dval,stat,datetime}.
+  // POST принимает тело запроса {"tags": ["meteo:t1", ...]} — так в шаблоне видно и request JSON.
+  if (url.pathname === '/api/values' && (req.method === 'GET' || req.method === 'POST')) {
     if (!requireBasic(req, res)) return
+    const requestBody = req.method === 'POST' ? await readJson(req) : null
+    if (req.method === 'POST' && !requestBody) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ error: 'bad json' }))
+      return
+    }
     requests += 1
+    const wanted = Array.isArray(requestBody?.tags) ? requestBody.tags.map(String) : null
+    const all = [
+      { tag: 'meteo:t1', value: { dval: -5.55086612701416, stat: 0, datetime: '2026-12-10T07:30:47Z' } },
+      { tag: 'meteo:t2', value: { dval: 0, stat: 0, datetime: '2018-09-14T03:24:41Z' } }
+    ]
+    const values = wanted ? all.filter((row) => wanted.includes(row.tag)) : all
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify({
-      result: { ok: true },
-      values: [
-        { tag: 'meteo:t1', value: { dval: -5.55086612701416, stat: 0, datetime: '2026-12-10T07:30:47Z' } },
-        { tag: 'meteo:t2', value: { dval: 0, stat: 0, datetime: '2018-09-14T03:24:41Z' } }
-      ]
-    }))
+    res.end(JSON.stringify({ result: { ok: true }, values }))
     return
   }
   if (url.pathname === '/api/_stats') {
