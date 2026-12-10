@@ -2,6 +2,10 @@
 
 #include <json/json.h>
 
+#include <cmath>
+#include <cstdlib>
+#include <string>
+
 #include "rest_client.h"
 
 using rep::DatasetRows;
@@ -180,4 +184,50 @@ TEST_CASE("rest: разбор заголовков с ${ENV} не падает �
     std::string err;
     REQUIRE(rep::parseRestSpec(rest, spec, err));
     REQUIRE(spec.columns.size() == 1);
+}
+
+TEST_CASE("rest: вложенные значения читаются по path (ADR-214)") {
+    Json::Value rest;
+    rest["path"] = "/api/values";
+    rest["rowsPath"] = "values";
+    Json::Value cols(Json::arrayValue);
+    Json::Value tag;
+    tag["field"] = "tag";
+    tag["type"] = "text";
+    cols.append(tag);
+    Json::Value value;
+    value["field"] = "value";
+    value["path"] = "value.dval";
+    value["type"] = "float";
+    cols.append(value);
+    Json::Value state;
+    state["field"] = "state";
+    state["path"] = "value.stat";
+    state["type"] = "int";
+    cols.append(state);
+    Json::Value dt;
+    dt["field"] = "datetime";
+    dt["path"] = "value.datetime";
+    dt["type"] = "datetime";
+    cols.append(dt);
+    rest["columns"] = cols;
+
+    RestSpec spec;
+    std::string err;
+    REQUIRE(rep::parseRestSpec(rest, spec, err));
+    REQUIRE(spec.columns[1].path == "value.dval");
+
+    const std::string body = R"({"result":{"ok":true},"values":[)"
+                             R"({"tag":"meteo:t1","value":{"dval":-5.55086612701416,"stat":0,"datetime":"2026-12-10T07:30:47Z"}},)"
+                             R"({"tag":"meteo:t2","value":{"dval":0,"stat":0,"datetime":"2018-09-14T03:24:41Z"}}]})";
+    DatasetRows rows;
+    REQUIRE(rep::parseRestRows(body, spec, rows, err));
+    REQUIRE(rows.columns.size() == 4);
+    REQUIRE(rows.columns[1].name == "value");
+    REQUIRE(rows.rows.size() == 2);
+    REQUIRE(rows.rows[0][0] == "meteo:t1");
+    REQUIRE(std::abs(std::stod(rows.rows[0][1]) - (-5.55086612701416)) < 1e-12);
+    REQUIRE(rows.rows[0][2] == "0");
+    REQUIRE(rows.rows[0][3] == "2026-12-10T07:30:47Z");
+    REQUIRE((rows.rows[1][1] == "0.0" || rows.rows[1][1] == "0"));
 }

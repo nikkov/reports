@@ -1,0 +1,51 @@
+{
+  "version": 2,
+  "id": "rest-nested",
+  "title": "REST: вложенные значения",
+  "description": "Ответ values[].value.{dval,stat,datetime} превращается в плоскую таблицу: tag, value, state, datetime. Путь к вложенному значению задаёт rest.columns[].path.",
+  "params": [],
+  "connections": {
+    "crm": {
+      "kind": "rest",
+      "baseUrl": "${CRM_BASE_URL}",
+      "headers": { "Accept": "application/json" },
+      "timeoutMs": 5000,
+      "cacheSeconds": 0,
+      "auth": { "type": "basic", "userEnv": "CRM_USER", "passwordEnv": "CRM_PASSWORD" }
+    }
+  },
+  "datasets": {
+    "meteo": {
+      "connection": "crm",
+      "rest": {
+        "path": "/api/values",
+        "rowsPath": "values",
+        "columns": [
+          { "field": "tag", "type": "text", "title": "Тег" },
+          { "field": "value", "path": "value.dval", "type": "float", "title": "Значение" },
+          { "field": "state", "path": "value.stat", "type": "int", "title": "Состояние" },
+          { "field": "datetime", "path": "value.datetime", "type": "datetime", "title": "Дата" }
+        ]
+      }
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Сервис отдаёт values[], где value — объект. Колонки набора читают вложенные поля через path: value.dval, value.stat, value.datetime.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Показания",
+      "dataKey": "meteo",
+      "span": 12,
+      "columns": [
+        { "field": "tag", "title": "Тег", "type": "text" },
+        { "field": "value", "title": "Значение", "type": "float", "format": { "style": "number", "decimals": 6 } },
+        { "field": "state", "title": "Состояние", "type": "int" },
+        { "field": "datetime", "title": "Дата", "type": "date", "format": { "style": "date", "pattern": "DD.MM.YYYY HH:mm" } }
+      ]
+    }
+  ]
+}

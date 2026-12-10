@@ -22,6 +22,7 @@ struct RestColumn {
     std::string type = "text"; // text | int | float | date | datetime | bool
     std::string title;
     std::string as; // имя в результате; пусто — field
+    std::string path; // путь к значению в элементе ответа (ADR-214); пусто — field
 };
 
 // Пагинация REST (ADR-104): сервис отдаёт страницами — собираем до лимита строк.

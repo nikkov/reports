@@ -405,6 +405,11 @@ export default {
           "type": "string",
           "minLength": 1
         },
+        "path": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)(?:\.(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+))*$",
+          "description": "путь к значению в элементе ответа: ключи и числовые индексы через точку (ADR-214); пусто — field"
+        },
         "type": {
           "enum": [
             "text",

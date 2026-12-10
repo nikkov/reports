@@ -8,6 +8,8 @@
 #include <sstream>
 
 #include <cstdio>
+#include <iomanip>
+#include <limits>
 
 #include <drogon/HttpClient.h>
 
@@ -16,6 +18,25 @@
 namespace rep {
 
 namespace {
+
+// Короткое тело ответа для лога: одна строка, без переводов строк, не длиннее limit байт.
+std::string bodyPreview(const std::string &body, std::size_t limit = 400) {
+    std::string out;
+    out.reserve(std::min(limit, body.size()));
+    bool space = false;
+    for (const char c : body) {
+        if (out.size() >= limit) break;
+        if (std::isspace(static_cast<unsigned char>(c))) {
+            space = true;
+            continue;
+        }
+        if (space && !out.empty()) out.push_back(' ');
+        space = false;
+        out.push_back(c);
+    }
+    if (body.size() > out.size()) out += "…";
+    return out;
+}
 
 std::string trim(const std::string &s) {
     size_t a = 0, b = s.size();
@@ -52,11 +73,40 @@ std::string jsonScalar(const Json::Value &v) {
     if (v.isInt64()) return std::to_string(v.asInt64());
     if (v.isUInt64()) return std::to_string(v.asUInt64());
     if (v.isDouble()) {
+        // max_digits10: иначе dval -5.55086612701416 терял точность до 6 значащих цифр
         std::ostringstream os;
-        os << v.asDouble();
+        os << std::setprecision(std::numeric_limits<double>::max_digits10) << v.asDouble();
         return os.str();
     }
+    if (v.isObject() || v.isArray()) {
+        Json::StreamWriterBuilder wb;
+        wb["indentation"] = "";
+        return Json::writeString(wb, v);
+    }
     return v.asString();
+}
+
+// Путь к значению в элементе REST-ответа: ключи объектов и числовые индексы массивов.
+// Пусто — значение не найдено (ячейка остаётся пустой), а не ошибка всего набора (ADR-214).
+const Json::Value *jsonPath(const Json::Value &root, const std::string &path) {
+    const Json::Value *node = &root;
+    std::string seg;
+    std::istringstream in(path);
+    while (std::getline(in, seg, '.')) {
+        if (seg.empty()) return nullptr;
+        if (node->isObject() && node->isMember(seg)) {
+            node = &(*node)[seg];
+        } else if (node->isArray() && std::all_of(seg.begin(), seg.end(), [](unsigned char c) {
+                       return std::isdigit(c) != 0;
+                   })) {
+            const auto idx = static_cast<Json::ArrayIndex>(std::stoul(seg));
+            if (idx >= node->size()) return nullptr;
+            node = &(*node)[idx];
+        } else {
+            return nullptr;
+        }
+    }
+    return node;
 }
 
 // Значение приводится к объявленному типу: int — целое, float — число, bool — true/false,
@@ -74,7 +124,8 @@ std::string coerce(const std::string &raw, const std::string &type) {
         try {
             const double d = std::stod(trim(raw));
             std::ostringstream os;
-            os << d;
+            // max_digits10: не терять точность dval при нормализации типа (ADR-214)
+            os << std::setprecision(std::numeric_limits<double>::max_digits10) << d;
             return os.str();
         } catch (...) {
             return raw;
@@ -197,6 +248,7 @@ bool parseRestSpec(const Json::Value &rest, RestSpec &out, std::string &error) {
         }
         RestColumn col;
         col.field = c.get("field", "").asString();
+        col.path = c.get("path", "").asString();
         if (col.field.empty()) {
             error = "rest.columns: у колонки нет field";
             return false;
@@ -299,7 +351,10 @@ bool parseRestRows(const std::string &body, const RestSpec &spec, DatasetRows &o
         row.reserve(spec.columns.size());
         for (const auto &c : spec.columns) {
             std::string raw;
-            if (item.isObject()) raw = jsonScalar(item[c.field]);
+            if (item.isObject()) {
+                const Json::Value *value = jsonPath(item, c.path.empty() ? c.field : c.path);
+                if (value) raw = jsonScalar(*value);
+            }
             row.push_back(coerce(raw, c.type));
         }
         out.rows.push_back(std::move(row));
@@ -779,11 +834,14 @@ void restFetch(const ConnSpec &conn, const RestSpec &spec, RestCache &cache,
         const double timeoutSec = std::max(1, ctx->timeoutMs) / 1000.0;
         client->sendRequest(
             req,
-            [ctx, cacheKey, started](drogon::ReqResult result, const drogon::HttpResponsePtr &resp) {
+            [ctx, cacheKey, started, pathWithQuery](drogon::ReqResult result, const drogon::HttpResponsePtr &resp) {
                 const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                     std::chrono::steady_clock::now() - started)
                                     .count();
                 if (result != drogon::ReqResult::Ok || !resp) {
+                    std::fprintf(stderr, "rest: %s%s — ответа нет: %s\n", ctx->host.c_str(),
+                                 pathWithQuery.c_str(),
+                                 result == drogon::ReqResult::Timeout ? "таймаут" : "ошибка транспорта");
                     if (result == drogon::ReqResult::Timeout) {
                         ctx->onErr("REST_TIMEOUT", "источник " + ctx->key + ": превышен таймаут " +
                                                        std::to_string(ctx->timeoutMs) + " мс");
@@ -793,6 +851,18 @@ void restFetch(const ConnSpec &conn, const RestSpec &spec, RestCache &cache,
                     return;
                 }
                 const auto status = resp->statusCode();
+                const std::string body = std::string(resp->body());
+                // Ответ пишем для любого статуса: иначе при 4xx/5xx в логе остаётся только запрос.
+                std::fprintf(stderr, "rest: %s%s — ответ %d, %lld мс, %zu байт\n", ctx->host.c_str(),
+                             pathWithQuery.c_str(), static_cast<int>(status), static_cast<long long>(ms),
+                             body.size());
+                if (status < 200 || status >= 300) {
+                    const std::string preview = bodyPreview(body);
+                    if (!preview.empty()) {
+                        std::fprintf(stderr, "rest: %s%s — тело ответа: %s\n", ctx->host.c_str(),
+                                     pathWithQuery.c_str(), preview.c_str());
+                    }
+                }
                 if (status >= 300 && status < 400) {
                     ctx->onErr("REST_INVALID", "источник " + ctx->key + ": редирект " +
                                                    std::to_string(status) + " запрещён");
@@ -826,9 +896,6 @@ void restFetch(const ConnSpec &conn, const RestSpec &spec, RestCache &cache,
                                                  std::to_string(status));
                     return;
                 }
-                const std::string body = std::string(resp->body());
-                std::fprintf(stderr, "rest: %s — ответ %d, %lld мс, %zu байт\n", ctx->host.c_str(),
-                             static_cast<int>(status), static_cast<long long>(ms), body.size());
                 if (body.size() > ctx->maxBytes) {
                     ctx->onErr("REST_TOO_LARGE", "источник " + ctx->key + ": ответ " +
                                                      std::to_string(body.size()) + " байт больше лимита " +

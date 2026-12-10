@@ -56,6 +56,35 @@ describe('validateTemplate', () => {
     expect(paths(validateTemplate(t))).toContain('blocks.1.columns.1')
   })
 
+  it('принимает path у rest-колонки и ловит недопустимый путь (ADR-214)', () => {
+    const t = {
+      version: 2,
+      id: 'rest-path',
+      title: 'REST path',
+      params: [],
+      connections: { api: { kind: 'rest', baseUrl: 'http://127.0.0.1:8099' } },
+      datasets: {
+        d: {
+          connection: 'api',
+          rest: {
+            path: '/api/values',
+            rowsPath: 'values',
+            columns: [
+              { field: 'tag', type: 'text' },
+              { field: 'value', path: 'value.dval', type: 'float' }
+            ]
+          }
+        }
+      },
+      blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'tag', title: 'T' }, { field: 'value', title: 'V' }] }],
+      tags: [],
+      accessRoles: []
+    }
+    expect(validateTemplate(t).errors).toEqual([])
+    t.datasets.d.rest.columns[1].path = 'value..dval'
+    expect(validateTemplate(t).errors.some((e) => e.path.includes('rest.columns.1.path'))).toBe(true)
+  })
+
   it('принимает пару groupTogether: комбинация колонок — одна группа (ADR-212)', () => {
     const t = base()
     t.blocks[1].columns = [

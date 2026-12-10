@@ -138,6 +138,20 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ items, total: items.length, echo: body }))
     return
   }
+  // Вложенный ответ для примера ADR-214: значения лежат в values[].value.{dval,stat,datetime}
+  if (url.pathname === '/api/values' && req.method === 'GET') {
+    if (!requireBasic(req, res)) return
+    requests += 1
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({
+      result: { ok: true },
+      values: [
+        { tag: 'meteo:t1', value: { dval: -5.55086612701416, stat: 0, datetime: '2026-12-10T07:30:47Z' } },
+        { tag: 'meteo:t2', value: { dval: 0, stat: 0, datetime: '2018-09-14T03:24:41Z' } }
+      ]
+    }))
+    return
+  }
   if (url.pathname === '/api/_stats') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ requests }))

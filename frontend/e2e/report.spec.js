@@ -3579,6 +3579,27 @@ test('REST с подстановкой из набора: категории и�
   await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible()
 })
 
+// ADR-214: вложенные значения читаются по path из rest.columns.
+test('REST: вложенные значения через path', async ({ page, request }) => {
+  const res = await request.post('/api/report/data', {
+    data: { reportId: 'rest-nested', dataset: 'meteo', params: {} }
+  })
+  expect(res.ok()).toBeTruthy()
+  const body = normalizeDataset(await res.json())
+  expect(body.rowCount).toBe(2)
+  expect(body.rows[0].tag).toBe('meteo:t1')
+  expect(Number(body.rows[0].value)).toBeCloseTo(-5.55086612701416, 10)
+  expect(Number(body.rows[0].state)).toBe(0)
+  expect(body.rows[0].datetime).toBe('2026-12-10T07:30:47Z')
+  expect(body.rows[1].tag).toBe('meteo:t2')
+
+  await page.goto('/report.html?report=rest-nested')
+  await expect(page.locator('.meta')).toContainText('строк: 2')
+  await expect(page.locator('.rt-table tbody tr.detail').nth(0)).toContainText('meteo:t1')
+  await expect(page.locator('.rt-table tbody tr.detail').nth(0)).toContainText('-5,550866')
+  await expect(page.locator('.rt-table tbody tr.detail').nth(0)).toContainText('10.12.2026 07:30')
+})
+
 // ADR-117: два шаблона тела REST — массив строк и вложенный объект с настройками.
 test('REST: два шаблона тела — список значений и вложенный объект', async ({ page, request }) => {
   for (const [id, extra] of [['crm-filter-list', 3], ['crm-filter-object', 4]]) {

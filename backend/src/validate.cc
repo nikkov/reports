@@ -1463,6 +1463,25 @@ ValidationResult validateTemplateJson(const Json::Value &root,
                 if (!cols.isArray() || cols.empty()) {
                     addError(r, path + ".rest.columns", "rest.columns: нужен непустой массив колонок");
                 } else {
+                    // path (ADR-214): сегменты-ключи или числовые индексы через точку
+                    const auto validPath = [](const std::string &value) {
+                        std::string seg;
+                        std::istringstream in(value);
+                        bool first = true;
+                        while (std::getline(in, seg, '.')) {
+                            if (seg.empty()) return false;
+                            const bool digits = std::all_of(seg.begin(), seg.end(), [](unsigned char c) {
+                                return std::isdigit(c) != 0;
+                            });
+                            const bool ident = std::isalpha(static_cast<unsigned char>(seg[0])) || seg[0] == '_';
+                            if (!digits && !ident) return false;
+                            for (const char c : seg) {
+                                if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_')) return false;
+                            }
+                            first = false;
+                        }
+                        return !first && !value.empty();
+                    };
                     std::set<std::string> names;
                     for (Json::ArrayIndex i = 0; i < cols.size(); ++i) {
                         const std::string field = asString(cols[i]["field"]);
@@ -1470,6 +1489,11 @@ ValidationResult validateTemplateJson(const Json::Value &root,
                             addError(r, path + ".rest.columns." + std::to_string(i),
                                      "у колонки нет field");
                             continue;
+                        }
+                        const std::string colPath = asString(cols[i]["path"]);
+                        if (!colPath.empty() && !validPath(colPath)) {
+                            addError(r, path + ".rest.columns." + std::to_string(i) + ".path",
+                                     "path: ключи и числовые индексы через точку");
                         }
                         const std::string name = asString(cols[i]["as"]).empty() ? field : asString(cols[i]["as"]);
                         if (!names.insert(name).second) {
