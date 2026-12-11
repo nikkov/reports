@@ -36,7 +36,9 @@ export function normalizeFormat(format, decimals) {
       suffix: format.suffix ?? '',
       negative: format.negative || 'minus',
       // шаблон даты: 'DD.MM.YYYY', 'YYYY-MM-DD HH:mm' (ADR-88); пусто — прежний вид
-      pattern: format.pattern || ''
+      pattern: format.pattern || '',
+      // переводить время с явной зоной (Z/+03:00) в локальную зону браузера (ADR-218)
+      utcToLocal: format.utcToLocal === true
     }
   }
   const style = format || 'number'
@@ -48,7 +50,8 @@ export function normalizeFormat(format, decimals) {
     prefix: '',
     suffix: '',
     negative: 'minus',
-    pattern: ''
+    pattern: '',
+    utcToLocal: false
   }
 }
 
@@ -105,6 +108,24 @@ function formatNumber(value, spec) {
   return spec.negative === 'parentheses' ? `(${text})` : `-${text}`
 }
 
+// Время с явной зоной (Z или ±HH:MM) переводим в локальную зону браузера.
+// Значение без зоны (2026-03-05, 2026-03-05T14:30) не трогаем: неизвестно, UTC это или уже местное.
+const HAS_TIME_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i
+
+function localDateParts(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  const pad = (n) => String(n).padStart(2, '0')
+  return {
+    year: String(date.getFullYear()),
+    month: pad(date.getMonth() + 1),
+    day: pad(date.getDate()),
+    hour: pad(date.getHours()),
+    minute: pad(date.getMinutes()),
+    second: pad(date.getSeconds())
+  }
+}
+
 /**
  * Отформатировать значение ячейки.
  * @param {string|object} format строка-псевдоним или объект формата
@@ -119,7 +140,12 @@ export function formatCell(format, decimals, value) {
   if (spec.style === 'bool') return formatBool(value)
 
   if (spec.style === 'date') {
-    const m = String(value).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/)
+    const text = String(value).trim()
+    if (spec.utcToLocal && HAS_TIME_ZONE.test(text)) {
+      const local = localDateParts(text)
+      if (local) return formatDateByPattern(local, spec.pattern)
+    }
+    const m = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/)
     if (!m) return String(value)
     return formatDateByPattern(
       { year: m[1], month: m[2], day: m[3], hour: m[4], minute: m[5], second: m[6] },

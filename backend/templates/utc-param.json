@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "id": "utc-param",
+  "title": "Параметр: локальное → UTC",
+  "description": "Пользователь выбирает локальное время, а в SQL подставляется UTC (localToUtc: true). Колонка показывает, какое значение реально ушло в запрос.",
+  "params": [
+    {
+      "name": "at",
+      "type": "datetime",
+      "label": "Время (локальное)",
+      "required": true,
+      "default": "2026-12-10T07:30",
+      "localToUtc": true,
+      "source": { "kind": "datetime" }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sent": {
+      "connection": "main",
+      "params": { "at": "$at" },
+      "sql": "SELECT :at::text AS sent"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Выберите время в контроле — оно локальное. Перед запросом значение переводится в UTC, колонка «Ушло в запрос» показывает подставленное значение.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Подстановка параметра",
+      "dataKey": "sent",
+      "span": 12,
+      "columns": [{ "field": "sent", "title": "Ушло в запрос", "type": "text" }]
+    }
+  ]
+}

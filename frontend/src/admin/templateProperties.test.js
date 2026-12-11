@@ -109,6 +109,7 @@ const VARIANTS = [
   { key: 'drill', tpl: base({ blocks: [{ ...TABLE, drill: { report: 'r' } }] }), needle: '"drill"' },
   { key: 'rule', tpl: base({ blocks: [{ ...TABLE, rules: [{ when: {}, apply: {} }] }] }), needle: '"when"' },
   { key: 'formatObject', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', format: { style: 'number' } }] }] }), needle: '"format"' },
+  { key: 'formatObject', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', format: { style: 'date' } }] }] }), needle: '"format"' },
   { key: 'emptyOption', tpl: base({ params: [{ name: 'p', type: 'select', emptyOption: { value: '', label: 'Все' }, source: { kind: 'lookup', dataset: 'd' } }] }), needle: '"emptyOption"' },
   { key: 'kpiItem', tpl: base({ blocks: [{ type: 'kpi', dataKey: 'd', items: [{ title: 'A', valueField: 'x' }] }] }), needle: '"valueField"' },
   { key: 'legendItem', tpl: base({ blocks: [{ type: 'legend', items: [{ label: 'A' }] }] }), needle: '"label"' },

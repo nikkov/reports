@@ -3586,6 +3586,32 @@ test('REST с подстановкой из набора: категории и�
   await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible()
 })
 
+// ADR-219: параметр localToUtc переводит локальное время в UTC перед запросом.
+test('параметр date/datetime: локальное время уходит в запрос как UTC', async ({ page }) => {
+  await page.goto('/report.html?report=utc-param')
+  await expect(page.locator('.meta')).toContainText('строк: 1')
+  const expected = await page.evaluate(() => {
+    const d = new Date(2026, 11, 10, 7, 30, 0)
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(
+      d.getUTCHours()
+    )}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+  })
+  await expect(page.locator('.rt-table tbody tr.detail').first()).toContainText(expected)
+})
+
+// ADR-218: utcToLocal переводит время с Z в локальную зону браузера.
+test('UTC → локальное время по флагу колонки', async ({ page }) => {
+  await page.goto('/report.html?report=utc-local')
+  await expect(page.locator('.meta')).toContainText('строк: 2')
+  const expected = await page.evaluate(() => {
+    const d = new Date('2026-12-10T07:30:47Z')
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  })
+  await expect(page.locator('.rt-table tbody tr.detail').first()).toContainText(expected)
+})
+
 // ADR-217: dedupe не отправляет в REST повторяющиеся ключи из набора.
 test('REST dedupe: четыре одинаковых ключа дают четыре строки, а не 16', async ({ page, request }) => {
   const res = await request.post('/api/report/data', {

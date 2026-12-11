@@ -151,6 +151,10 @@ export default {
             "select"
           ]
         },
+        "localToUtc": {
+          "type": "boolean",
+          "description": "значение date/datetime выбрано в локальной зоне и перед запросом переводится в UTC (ADR-219)"
+        },
         "label": {
           "type": "string"
         },
@@ -1822,6 +1826,10 @@ export default {
           "minLength": 1,
           "maxLength": 40,
           "description": "шаблон даты: YYYY, YY, MM, M, DD, D, HH, H, mm, ss и разделители (ADR-88)"
+        },
+        "utcToLocal": {
+          "type": "boolean",
+          "description": "переводить время с явной зоной (Z/+03:00) в локальную зону браузера (ADR-218)"
         }
       }
     },

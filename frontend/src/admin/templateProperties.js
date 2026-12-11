@@ -169,7 +169,8 @@ const STATIC = {
     decimal: '.',
     prefix: '',
     suffix: '',
-    negative: 'minus'
+    negative: 'minus',
+    utcToLocal: true
   },
   emptyOption: { value: '', label: 'Все' },
   kpiItem: { title: 'Показатель', unit: '%', decimals: 1, goodWhen: 'up', compareLabel: 'план' },
@@ -646,6 +647,7 @@ export function propertyItems(context, template = {}) {
   } else if (context.defKey === 'param') {
     const sourceKind = context.object && context.object.source && context.object.source.kind
     catalog = { label: (context.object && context.object.name) || 'Параметр', required: true, default: '' }
+    if (context.object?.type === 'date' || context.object?.type === 'datetime') catalog.localToUtc = true
     if (sourceKind === 'lookup' || sourceKind === 'static') catalog.multiple = true
     if (sourceKind === 'lookup' && !(context.object && context.object.multiple)) catalog.emptyOption = { value: '', label: 'Все' }
   } else if (context.defKey === 'dataset') {
@@ -654,6 +656,10 @@ export function propertyItems(context, template = {}) {
     if (connectionKey) catalog.connection = connectionKey
   } else if (context.defKey === 'connection') catalog = connectionItems(context)
   else catalog = { ...(STATIC[context.defKey] || {}) }
+  // utcToLocal имеет смысл только у формата даты/времени (ADR-218)
+  if (context.defKey === 'formatObject' && context.object?.style !== 'date' && !context.object?.pattern) {
+    delete catalog.utcToLocal
+  }
   const existing = new Set(context.existing)
   return Object.entries(catalog)
     .filter(([name]) => !existing.has(name))

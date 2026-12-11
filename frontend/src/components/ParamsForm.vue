@@ -98,6 +98,7 @@
 // multiple → значение уходит строкой через запятую (в SQL: ANY(string_to_array(:p, ','))).
 import { onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api/client.js'
+import { requestParams } from '../report/params.js'
 import MultiSelect from './MultiSelect.vue'
 
 const searchTerm = ref('')
@@ -175,7 +176,8 @@ async function loadOptions(p) {
     return
   }
 
-  const query = dep ? { [dep]: props.modelValue[dep] } : {}
+  const requestValues = requestParams(props.params, props.modelValue)
+  const query = dep ? { [dep]: requestValues[dep] } : {}
   const key = props.reportId + '.' + p.name + '|' + JSON.stringify(query) + (props.draft ? '|draft' : '')
 
   if (cache.has(key)) {

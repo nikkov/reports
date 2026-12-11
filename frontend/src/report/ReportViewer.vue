@@ -125,6 +125,7 @@ import { textParts } from './text.js'
 import ParamsForm from '../components/ParamsForm.vue'
 import TableView from './TableView.vue'
 import { columnFormat, formatCell } from './format.js'
+import { requestParams } from './params.js'
 import ChartBlock from './ChartBlock.vue'
 import KpiBlock from './KpiBlock.vue'
 import LegendBlock from './LegendBlock.vue'
@@ -156,6 +157,9 @@ const pageStyle = computed(() => {
 })
 const rows = ref([])
 const paramValues = reactive({})
+
+// В запросы уходит UTC для параметров с localToUtc; в UI и URL остаётся локальное значение.
+const apiParams = () => requestParams(template.value, paramValues)
 
 // --- Поиск по всему набору данных (ADR-144) ---
 // Раньше искали по DOM и находили только отрисованные строки. Теперь совпадения собираются
@@ -337,7 +341,7 @@ async function loadGroupDetails(block, pathKey, spec) {
   const key = block?.dataKey || ''
   // порядок деталей задаёт шаблон (ADR-71): без него строки идут по содержимому
   const order = Array.isArray(block?.detailOrder) ? block.detailOrder : undefined
-  return api.group(reportId, { ...paramValues }, { ...spec, dataset: key || undefined, order, draft: draftMode })
+  return api.group(reportId, { ...apiParams() }, { ...spec, dataset: key || undefined, order, draft: draftMode })
 }
 
 function rowsFor(block) {
@@ -372,8 +376,8 @@ async function load() {
       // получают сырые строки, иначе сервер отвечал 422 «нужен хотя бы один groupBy».
       const serverAgg = block?.aggregate && typeof block.aggregate === 'object' ? block.aggregate : null
       loaded[key] = serverAgg
-        ? (await api.aggregate(reportId, { ...paramValues }, serverAgg, controller.signal, key, draftMode)).rows
-        : (await api.data(reportId, { ...paramValues }, controller.signal, key, draftMode)).rows
+        ? (await api.aggregate(reportId, { ...apiParams() }, serverAgg, controller.signal, key, draftMode)).rows
+        : (await api.data(reportId, { ...apiParams() }, controller.signal, key, draftMode)).rows
     }
     // Строки для текстовых блоков (ADR-101): по запросу на блок, только у блоков с dataKey.
     // Запрос обязан вернуть ≤ 1 строку; больше — сервер отвечает 422 и отчёт не строится.
@@ -381,7 +385,7 @@ async function load() {
     if (textBlocks.length) {
       const textData = {}
       for (const block of textBlocks) {
-        const res = await api.text(reportId, { ...paramValues }, block.dataKey, draftMode, controller.signal)
+        const res = await api.text(reportId, { ...apiParams() }, block.dataKey, draftMode, controller.signal)
         textData[block.dataKey] = res.row || {}
       }
       textRows.value = textData

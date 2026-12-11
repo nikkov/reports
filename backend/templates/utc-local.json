@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "id": "utc-local",
+  "title": "UTC → локальное время",
+  "description": "Колонка «Время» приходит в UTC с суффиксом Z; флаг utcToLocal: true переводит её в локальную зону браузера. Без флага время печатается как пришло.",
+  "params": [],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "times": {
+      "connection": "main",
+      "sql": "SELECT to_char(v AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS at FROM (VALUES ('2026-12-10T07:30:47Z'::timestamptz), ('2026-12-10T23:30:00Z'::timestamptz)) AS t(v)"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "В запросе время приходит в UTC: 2026-12-10T07:30:47Z. В колонке включён utcToLocal — на экране будет локальное время браузера. Уберите флаг, и время останется 07:30.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Время событий",
+      "dataKey": "times",
+      "span": 12,
+      "columns": [
+        {
+          "field": "at",
+          "title": "Время",
+          "type": "date",
+          "format": { "style": "date", "pattern": "DD.MM.YYYY HH:mm", "utcToLocal": true }
+        }
+      ]
+    }
+  ]
+}

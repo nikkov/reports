@@ -9,7 +9,11 @@ import { looksLikeDateExpr, parseDateExpr } from './dates.js'
 // Шаблон даты (ADR-88): только известные токены и разделители, и только для формата даты.
 const DATE_PATTERN_RE = /YYYY|YY|MM|M|DD|D|HH|H|mm|ss/g
 function checkDatePattern(fmt, path, errors) {
-  if (!fmt || typeof fmt !== 'object' || fmt.pattern === undefined) return
+  if (!fmt || typeof fmt !== 'object') return
+  if (fmt.utcToLocal === true && fmt.style !== 'date' && !fmt.pattern) {
+    errors.push({ path: `${path}.utcToLocal`, message: 'utcToLocal допустим только для формата даты/времени' })
+  }
+  if (fmt.pattern === undefined) return
   if (typeof fmt.pattern !== 'string' || fmt.pattern === '') {
     errors.push({ path: `${path}.pattern`, message: 'pattern: непустая строка с токенами даты' })
     return
@@ -507,6 +511,9 @@ export function validateTemplate(template) {
 
     if (p.multiple && kind !== 'lookup' && kind !== 'static') {
       errors.push({ path: `${path}.multiple`, message: 'множественный выбор допустим только для справочника или набора' })
+    }
+    if (p.localToUtc && p.type !== 'date' && p.type !== 'datetime') {
+      errors.push({ path: `${path}.localToUtc`, message: 'localToUtc допустим только для параметра date/datetime' })
     }
 
     if (src.dependsOn) {

@@ -3,6 +3,40 @@ import { columnFormat, formatBool, formatCell, normalizeFormat } from './format.
 
 const NBSP = '\u00a0'
 
+describe('formatCell: UTC → локальное время (ADR-218)', () => {
+  const pad = (n) => String(n).padStart(2, '0')
+  const local = (value) => {
+    const d = new Date(value)
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  it('с флагом переводит явную зону в локальную', () => {
+    const value = '2026-12-10T07:30:47Z'
+    expect(formatCell({ style: 'date', pattern: 'DD.MM.YYYY HH:mm', utcToLocal: true }, undefined, value)).toBe(
+      local(value)
+    )
+    const offset = '2026-12-10T07:30:47+03:00'
+    expect(formatCell({ style: 'date', pattern: 'DD.MM.YYYY HH:mm', utcToLocal: true }, undefined, offset)).toBe(
+      local(offset)
+    )
+  })
+
+  it('без флага оставляет время как вернул запрос', () => {
+    expect(formatCell({ style: 'date', pattern: 'DD.MM.YYYY HH:mm' }, undefined, '2026-12-10T07:30:47Z')).toBe(
+      '10.12.2026 07:30'
+    )
+  })
+
+  it('значение без зоны не сдвигает даже с флагом', () => {
+    expect(
+      formatCell({ style: 'date', pattern: 'DD.MM.YYYY HH:mm', utcToLocal: true }, undefined, '2026-12-10T07:30:47')
+    ).toBe('10.12.2026 07:30')
+    expect(
+      formatCell({ style: 'date', pattern: 'DD.MM.YYYY', utcToLocal: true }, undefined, '2026-12-10')
+    ).toBe('10.12.2026')
+  })
+})
+
 describe('formatCell: булевы значения (ADR-211)', () => {
   it('true и false показываются символами', () => {
     expect(formatBool(true)).toBe('✓')
