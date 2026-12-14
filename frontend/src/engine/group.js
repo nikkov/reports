@@ -171,6 +171,7 @@ export function buildTableModel(rows, columns, opts = {}) {
   const fields = aggregateFields(columns)
   const aggCols = columns.filter((c) => c.aggregate && c.field)
   const exprCols = columns.filter((c) => c.expression)
+  const groupTotalCols = columns.filter((c) => c.groupTotal && (c.aggregate || c.expression) && !c.group)
 
   const root = buildTree(rows, levels, nullLabel)
   const rootAcc = aggregateNode(root, fields)
@@ -197,8 +198,11 @@ export function buildTableModel(rows, columns, opts = {}) {
     row.values[labelTarget(labelCell.index)] = subtotalText(node.values[0])
   }
 
-  const makeRow = (kind, level, node, acc, rowScope) => {
+  // groupTotal (ADR-221): в детальной строке считаем колонку по ближайшей группе строки,
+  // а не по самой строке; итоговая строка и общий итог используют свой acc как раньше.
+  const makeRow = (kind, level, node, acc, rowScope, groupAcc) => {
     const values = new Array(columns.length)
+    const totalAcc = acc || (rowScope ? groupAcc : null)
     columns.forEach((col, i) => {
       if (col.group) {
         // детальная строка несёт своё значение (объединение покажет его на первой строке блока);
@@ -211,12 +215,17 @@ export function buildTableModel(rows, columns, opts = {}) {
         // {value} привязан к группе: в общем итоге ключа нет, и ячейка остаётся пустой
         values[i] = tpl.includes('{value}') && (!node || !node.key) ? '' : tpl.split('{value}').join(node?.values?.[0] ?? '')
       } else if (col.expression) {
-        values[i] = acc
-          ? evalExpression(col.expression, rowScope, acc)
+        const exprAcc = col.groupTotal && rowScope ? totalAcc : acc
+        values[i] = exprAcc
+          ? evalExpression(col.expression, rowScope, exprAcc)
           : evalExpression(col.expression, rowScope, rowAccumulator(col.expression, rowScope))
       } else if (rowScope) {
-        // у колонки-«только текст» нет field: в детальной строке ячейка пустая (ADR-190)
-        values[i] = col.field ? rowScope[col.field] : null
+        if (col.groupTotal && col.aggregate && totalAcc) {
+          values[i] = aggValue(totalAcc, col.aggregate, col.field)
+        } else {
+          // у колонки-«только текст» нет field: в детальной строке ячейка пустая (ADR-190)
+          values[i] = col.field ? rowScope[col.field] : null
+        }
       } else if (col.aggregate) {
         values[i] = aggValue(acc, col.aggregate, col.field)
       } else {
@@ -252,7 +261,8 @@ export function buildTableModel(rows, columns, opts = {}) {
     if (lazy && lazy.rows?.length) {
       const open = isOpen(node.path)
       if (visible && open) {
-        for (const r of lazy.rows) flat.push(makeRow('detail', levels.length, node, null, r))
+        const groupAcc = groupTotalCols.length ? aggregateNode(node, fields) : null
+        for (const r of lazy.rows) flat.push(makeRow('detail', levels.length, node, null, r, groupAcc))
         const serverRow = node.details[0] || {}
         const row = makeRow('subtotal', node.level, node, null, serverRow)
         fillGroupCells(row, node, node.level)
@@ -266,7 +276,8 @@ export function buildTableModel(rows, columns, opts = {}) {
     if (isLeaf) {
       const open = isOpen(node.path)
       if (visible && open) {
-        for (const r of node.details) flat.push(makeRow('detail', levels.length, node, null, r))
+        const groupAcc = groupTotalCols.length ? aggregateNode(node, fields) : null
+        for (const r of node.details) flat.push(makeRow('detail', levels.length, node, null, r, groupAcc))
       }
       // свёрнутый лист показывает только свой итог — независимо от subtotal:true
       if (visible && (!open || subtotalLevels.has(node.level))) pushSubtotal(node)
@@ -287,7 +298,8 @@ export function buildTableModel(rows, columns, opts = {}) {
   // Раньше обход шёл по root.children, а при пустом списке групповых полей там ничего нет —
   // и в книгу попадали только шапка и ИТОГО (ADR-95).
   if (!levels.length) {
-    for (const r of rows) flat.push(makeRow('detail', 0, null, null, r))
+    const groupAcc = groupTotalCols.length ? rootAcc : null
+    for (const r of rows) flat.push(makeRow('detail', 0, null, null, r, groupAcc))
   } else {
     for (const child of root.children.values()) walk(child, true)
   }
@@ -299,7 +311,7 @@ export function buildTableModel(rows, columns, opts = {}) {
     flat.push(row)
   }
 
-  const merges = computeMerges(flat, levels)
+  const merges = computeMerges(flat, levels, columns)
 
   return {
     rows: flat,
@@ -335,7 +347,7 @@ export function evaluateRowExpression(expression, row) {
   return evalExpression(expression, row, rowAccumulator(expression, row))
 }
 
-export function computeMerges(flat, groupLevels) {
+export function computeMerges(flat, groupLevels, columns = []) {
   const levels = Array.isArray(groupLevels)
     ? groupLevels
     : Array.from({ length: groupLevels }, (_, i) => ({ columns: [{ index: i }] }))
@@ -366,6 +378,25 @@ export function computeMerges(flat, groupLevels) {
           merges.push({ row: start, col: index, rowspan: end - start, colspan: 1 })
         }
       }
+      start = end
+    }
+  }
+  // groupTotal (ADR-221): одна и та же сумма группы на детальных строках — объединяем
+  // вертикально, как групповые колонки; строка подытога в объединение не входит.
+  const totalCols = columns
+    .map((col, index) => ({ col, index }))
+    .filter(({ col }) => col && col.groupTotal && (col.aggregate || col.expression) && !col.group)
+  for (const { index } of totalCols) {
+    let start = 0
+    while (start < flat.length) {
+      if (flat[start].kind !== 'detail') {
+        start++
+        continue
+      }
+      const path = flat[start].groupPath.join(SEP)
+      let end = start + 1
+      while (end < flat.length && flat[end].kind === 'detail' && flat[end].groupPath.join(SEP) === path) end++
+      if (end - start > 1) merges.push({ row: start, col: index, rowspan: end - start, colspan: 1 })
       start = end
     }
   }

@@ -3586,6 +3586,20 @@ test('REST с подстановкой из набора: категории и�
   await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible()
 })
 
+// ADR-221: groupTotal выводит итог ближайшей группы в колонке на детальных строках.
+test('groupTotal: итог группы в колонке и объединение ячеек', async ({ page }) => {
+  await page.goto('/report.html?report=group-total')
+  await expect(page.locator('.rt-table tbody tr.detail')).toHaveCount(5)
+  await expect(page.locator('.rt-table tbody tr.subtotal')).toHaveCount(0)
+  const spans = await page.locator('.rt-table tbody tr.detail td[rowspan]').evaluateAll((els) =>
+    els.map((el) => ({ text: el.textContent.trim(), span: Number(el.getAttribute('rowspan')) }))
+  )
+  expect(spans).toContainEqual({ text: '150', span: 2 })
+  expect(spans).toContainEqual({ text: '120', span: 3 })
+  await expect(page.locator('.rt-table tbody tr.detail').first()).toContainText('150')
+  await expect(page.locator('.rt-table tbody tr.detail').first()).toContainText('67 %')
+})
+
 // ADR-219: параметр localToUtc переводит локальное время в UTC перед запросом.
 test('параметр date/datetime: локальное время уходит в запрос как UTC', async ({ page }) => {
   await page.goto('/report.html?report=utc-param')

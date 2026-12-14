@@ -559,3 +559,17 @@ describe('ADR-203: длина подписей итогов в символах'
     expect(validateTemplate(tpl).errors.filter((e) => e.message.includes('aggregateText'))).toEqual([])
   })
 })
+
+describe('groupTotal (ADR-221)', () => {
+  it('допускается у aggregate/expression и требует одного из них', () => {
+    const ok = base()
+    ok.blocks[1].columns[2].groupTotal = true
+    expect(validateTemplate(ok).errors.filter((e) => e.message.includes('groupTotal'))).toEqual([])
+    const bad = base()
+    bad.blocks[1].columns[1].groupTotal = true
+    expect(validateTemplate(bad).errors.some((e) => e.message.includes('groupTotal требует'))).toBe(true)
+    const group = base()
+    group.blocks[1].columns[0].groupTotal = true
+    expect(validateTemplate(group).errors.some((e) => e.message.includes('groupTotal не для групповой'))).toBe(true)
+  })
+})

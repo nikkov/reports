@@ -185,6 +185,7 @@ const COLUMN_PROPERTIES = {
   aggregate: 'sum',
   format: 'number',
   type: 'int',
+  groupTotal: true,
   decimals: 1,
   width: 120,
   align: 'right',
@@ -642,6 +643,9 @@ export function propertyItems(context, template = {}) {
     if (context.object && context.object.group === true && hasPreviousGroupColumn(template, context.object.field)) {
       catalog.groupTogether = true
     }
+    // groupTotal (ADR-221) — только у колонки с aggregate или expression
+    if (!context.object?.aggregate && !context.object?.expression) delete catalog.groupTotal
+    if (context.object?.group) delete catalog.groupTotal
   } else if (['textBlock', 'tableBlock', 'chartBlock', 'kpiBlock', 'legendBlock', 'imageBlock'].includes(context.defKey)) {
     catalog = blockItems({ ...context, object: { ...context.object, type: context.defKey.replace('Block', '') } }, template)
   } else if (context.defKey === 'param') {

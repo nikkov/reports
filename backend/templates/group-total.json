@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "id": "group-total",
+  "title": "Итог группы в колонке",
+  "description": "Подытог группы показан колонкой на каждой детальной строке (groupTotal); строка подытога скрыта — у групповой колонки не задан subtotal. Ячейки группы объединены.",
+  "params": [],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "sql": "WITH v(category, product, amount) AS (VALUES ('Мебель','Стол',100),('Мебель','Стул',50),('Свет','Лампа',30),('Свет','Люстра',70),('Свет','Торшер',20)) SELECT category, product, amount FROM v ORDER BY category, product"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Категория — группа. Колонка «Итого по категории» (aggregate: sum, groupTotal: true) показывает итог ближайшей группы на каждой детальной строке; ячейки объединены вертикально. Строка подытога под группой скрыта: у колонки «Категория» нет subtotal. Добавьте \"subtotal\": true — строка вернётся, колонка останется.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Продажи по категориям",
+      "dataKey": "sales",
+      "span": 12,
+      "subtotalLabel": "Итого {value}",
+      "columns": [
+        {
+          "field": "category",
+          "title": "Категория",
+          "group": true
+        },
+        {
+          "field": "product",
+          "title": "Товар"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма",
+          "type": "float",
+          "aggregate": "sum",
+          "format": "number",
+          "decimals": 0
+        },
+        {
+          "field": "amount",
+          "title": "Итого по категории",
+          "type": "float",
+          "aggregate": "sum",
+          "groupTotal": true,
+          "format": "number",
+          "decimals": 0
+        },
+        {
+          "title": "Доля в категории",
+          "expression": "amount / sum(amount)",
+          "groupTotal": true,
+          "type": "float",
+          "format": "percent",
+          "decimals": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1192,6 +1192,13 @@ function checkGaugeZones(block, base, errors) {
         if (col.subtotal && !col.group) {
           errors.push({ path: cpath, message: 'подытог допустим только у групповой колонки' })
         }
+        if (col.groupTotal) {
+          if (col.group) {
+            errors.push({ path: cpath, message: 'groupTotal не для групповой колонки' })
+          } else if (!col.aggregate && !hasExpr) {
+            errors.push({ path: cpath, message: 'groupTotal требует aggregate или expression' })
+          }
+        }
         if (col.groupTogether) {
           if (!col.group) {
             errors.push({ path: cpath, message: 'groupTogether допустим только у групповой колонки' })

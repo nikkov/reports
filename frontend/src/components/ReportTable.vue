@@ -716,6 +716,32 @@ const allRuns = computed(() => {
   return byCol
 })
 
+// Объединения него-колонок из модели (groupTotal, ADR-221): group-колонки считаются
+// отдельно по groupPath, остальные берут интервалы из props.merges.
+const mergeRuns = computed(() => {
+  const map = new Map()
+  for (const m of props.merges || []) {
+    if (groupOfColumn(m.col) >= 0) continue
+    const span = Number(m.rowspan) || 1
+    if (span <= 1) continue
+    if (!map.has(m.col)) map.set(m.col, [])
+    map.get(m.col).push({ start: m.row, end: m.row + span })
+  }
+  for (const arr of map.values()) arr.sort((a, b) => a.start - b.start)
+  return map
+})
+
+function mergeRunAt(col, index, boundStart, boundEnd) {
+  const arr = mergeRuns.value.get(col)
+  if (!arr) return null
+  const run = arr.find((r) => index >= r.start && index < r.end)
+  if (!run) return null
+  const from = Math.max(run.start, boundStart)
+  const to = Math.min(run.end, boundEnd)
+  if (index < from || index >= to) return null
+  return { from, to, origStart: run.start }
+}
+
 // Высота A4 landscape за вычетом полей и повторяемой шапки — по ней режем страницы.
 const PRINT_PAGE_PX = 660
 // Сколько места на первой печатной странице уже занято заголовком отчёта и текстовыми блоками.
@@ -783,6 +809,21 @@ function printCells(index, chunk) {
   const cells = []
   for (let col = 0; col < props.columns.length; col++) {
     const g = groupOfColumn(col)
+    const extra = g < 0 ? mergeRunAt(col, index, chunk.start, chunk.end) : null
+    if (extra) {
+      if (index !== extra.from) continue
+      cells.push({
+        key: col,
+        col,
+        rowspan: extra.to - extra.from,
+        colspan: 1,
+        continued: extra.from > extra.origStart,
+        text: props.cellText(props.rows[extra.origStart], props.columns[col].field),
+        plain: row.kind === 'detail',
+        inherit: false
+      })
+      continue
+    }
     const groupCol = g >= 0 && member(row, g)
     if (!groupCol) {
       cells.push({
@@ -858,6 +899,26 @@ function cellsAt(index) {
 
   for (let col = 0; col < props.columns.length; col++) {
     const g = groupOfColumn(col)
+    const extra = g < 0 ? mergeRunAt(col, index, start.value, Math.min(props.rows.length, end.value)) : null
+    if (extra) {
+      if (index !== extra.from) continue
+      cells.push({
+        key: col,
+        col,
+        render: true,
+        rowspan: extra.to - extra.from,
+        colspan: 1,
+        continued: extra.from > extra.origStart,
+        hidden: false,
+        text: props.cellText(props.rows[extra.origStart], props.columns[col].field),
+        plain: row.kind === 'detail',
+        inherit: false,
+        toggle: null,
+        drillable: false,
+        expanded: false
+      })
+      continue
+    }
     const isGroupCol = g >= 0 && member(row, g)
     if (!isGroupCol) {
       cells.push({

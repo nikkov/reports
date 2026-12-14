@@ -726,6 +726,10 @@ export default {
             "countDistinct"
           ]
         },
+        "groupTotal": {
+          "type": "boolean",
+          "description": "в детальных строках показывать итог ближайшей группы (нужен aggregate или expression; ADR-221)"
+        },
         "aggregateText": {
           "type": "string",
           "minLength": 1,

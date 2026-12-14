@@ -325,3 +325,66 @@ describe('buildTableModel: пара колонок — одна группа (gr
     expect(m.rows[0].values[1]).toBe('Одежда')
   })
 })
+
+// groupTotal (ADR-221): итог ближайшей группы на детальных строках, с объединением ячеек.
+describe('buildTableModel: groupTotal в колонке', () => {
+  const gtColumns = [
+    { field: 'region', title: 'Регион', group: true, subtotal: true },
+    { field: 'category', title: 'Категория', group: true },
+    { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+    { field: 'amount', title: 'Итого по категории', aggregate: 'sum', groupTotal: true },
+    { title: 'Доля в категории', expression: 'amount / sum(amount)', groupTotal: true }
+  ]
+  const gtRows = [
+    { region: 'Север', category: 'А', amount: 100 },
+    { region: 'Север', category: 'А', amount: 50 },
+    { region: 'Север', category: 'Б', amount: 25 },
+    { region: 'Юг', category: 'А', amount: 200 },
+    { region: 'Юг', category: 'А', amount: 100 }
+  ]
+
+  it('на детальных строках показывает итог ближайшей группы и объединяет их', () => {
+    const m = buildTableModel(gtRows, gtColumns, { grandTotal: true })
+    const details = m.rows.filter((r) => r.kind === 'detail')
+    expect(details.map((r) => r.values[3])).toEqual([150, 150, 25, 300, 300])
+    expect(details[0].values[4]).toBeCloseTo(100 / 150)
+    expect(details[1].values[4]).toBeCloseTo(50 / 150)
+    expect(details[3].values[4]).toBeCloseTo(200 / 300)
+    // подытог региона использует свой итог, а не итог категории
+    const subtotalNorth = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'Север')
+    expect(subtotalNorth.values[2]).toBe(175)
+    expect(subtotalNorth.values[3]).toBe(175)
+    // объединение по группе «Север/А» и «Юг/А», подытоги в объединение не входят
+    const merges = m.merges.filter((x) => x.col === 3)
+    expect(merges).toEqual([
+      { row: 0, col: 3, rowspan: 2, colspan: 1 },
+      { row: 4, col: 3, rowspan: 2, colspan: 1 }
+    ])
+  })
+
+  it('без subtotal у группы колонка работает, строки подытога нет', () => {
+    const cols = [
+      { field: 'category', title: 'Категория', group: true },
+      { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+      { field: 'amount', title: 'Итого', aggregate: 'sum', groupTotal: true }
+    ]
+    const m = buildTableModel(
+      [{ category: 'А', amount: 10 }, { category: 'А', amount: 20 }, { category: 'Б', amount: 5 }],
+      cols,
+      { grandTotal: false }
+    )
+    expect(m.rows.map((r) => r.kind)).toEqual(['detail', 'detail', 'detail'])
+    expect(m.rows.map((r) => r.values[2])).toEqual([30, 30, 5])
+    expect(m.merges).toContainEqual({ row: 0, col: 2, rowspan: 2, colspan: 1 })
+  })
+
+  it('в плоской таблице groupTotal показывает общий итог', () => {
+    const flatCols = [
+      { field: 'amount', title: 'Сумма' },
+      { field: 'amount', title: 'Итого', aggregate: 'sum', groupTotal: true }
+    ]
+    const m = buildTableModel([{ amount: 10 }, { amount: 20 }], flatCols, { grandTotal: false })
+    expect(m.rows.map((r) => r.values[1])).toEqual([30, 30])
+    expect(m.merges).toContainEqual({ row: 0, col: 1, rowspan: 2, colspan: 1 })
+  })
+})
