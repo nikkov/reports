@@ -27,13 +27,18 @@ describe('formatCell: UTC → локальное время (ADR-218)', () => {
     )
   })
 
-  it('значение без зоны не сдвигает даже с флагом', () => {
+  it('без зоны при флаге считает значение UTC (timestamp without time zone)', () => {
+    const naive = '2026-12-10 07:30:47'
+    const expected = local(naive.replace(' ', 'T') + 'Z')
+    expect(
+      formatCell({ style: 'date', pattern: 'DD.MM.YYYY HH:mm', utcToLocal: true }, undefined, naive)
+    ).toBe(expected)
     expect(
       formatCell({ style: 'date', pattern: 'DD.MM.YYYY HH:mm', utcToLocal: true }, undefined, '2026-12-10T07:30:47')
-    ).toBe('10.12.2026 07:30')
+    ).toBe(expected)
     expect(
       formatCell({ style: 'date', pattern: 'DD.MM.YYYY', utcToLocal: true }, undefined, '2026-12-10')
-    ).toBe('10.12.2026')
+    ).toBe(local('2026-12-10T00:00:00Z').slice(0, 10))
   })
 })
 

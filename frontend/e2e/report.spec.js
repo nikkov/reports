@@ -3597,7 +3597,9 @@ test('параметр date/datetime: локальное время уходит
       d.getUTCHours()
     )}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
   })
-  await expect(page.locator('.rt-table tbody tr.detail').first()).toContainText(expected)
+  const firstRow = page.locator('.rt-table tbody tr.detail').first()
+  await expect(firstRow.locator('td').nth(0)).toContainText(expected)
+  await expect(firstRow.locator('td').nth(1)).toContainText(expected)
 })
 
 // ADR-218: utcToLocal переводит время с Z в локальную зону браузера.

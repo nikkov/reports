@@ -108,12 +108,15 @@ function formatNumber(value, spec) {
   return spec.negative === 'parentheses' ? `(${text})` : `-${text}`
 }
 
-// Время с явной зоной (Z или ±HH:MM) переводим в локальную зону браузера.
-// Значение без зоны (2026-03-05, 2026-03-05T14:30) не трогаем: неизвестно, UTC это или уже местное.
+// При utcToLocal значение считается UTC и переводится в локальную зону браузера.
+// Для PostgreSQL timestamp without time zone строка приходит без суффикса зоны
+// ('2026-12-10 07:30:47') — её тоже трактуем как UTC, раз флаг выставлен (ADR-220).
 const HAS_TIME_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i
+const NAIVE_DATE = /^\d{4}-\d{2}-\d{2}$/
+const NAIVE_DATETIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/
 
 function localDateParts(value) {
-  const date = new Date(value)
+  const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return null
   const pad = (n) => String(n).padStart(2, '0')
   return {
@@ -124,6 +127,16 @@ function localDateParts(value) {
     minute: pad(date.getMinutes()),
     second: pad(date.getSeconds())
   }
+}
+
+function utcToLocalParts(text) {
+  let iso = text.replace(' ', 'T')
+  if (!HAS_TIME_ZONE.test(iso)) {
+    if (NAIVE_DATE.test(iso)) iso += 'T00:00:00Z'
+    else if (NAIVE_DATETIME.test(iso)) iso += 'Z'
+    else return null
+  }
+  return localDateParts(iso)
 }
 
 /**
@@ -141,8 +154,8 @@ export function formatCell(format, decimals, value) {
 
   if (spec.style === 'date') {
     const text = String(value).trim()
-    if (spec.utcToLocal && HAS_TIME_ZONE.test(text)) {
-      const local = localDateParts(text)
+    if (spec.utcToLocal) {
+      const local = utcToLocalParts(text)
       if (local) return formatDateByPattern(local, spec.pattern)
     }
     const m = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/)
