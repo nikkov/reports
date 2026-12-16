@@ -1139,6 +1139,20 @@ function checkGaugeZones(block, base, errors) {
       const firstNew = columnsByDataKey[block.dataKey].length
       block.columns.forEach((col, ci) => walkColumn(col, `${base}.columns.${ci}`))
 
+      // Имена полей групповых колонок — идентификаторы уровней для groupTotalLevel и
+      // второго аргумента groupSum() (ADR-224). Дубли неоднозначны.
+      const groupFields = new Set()
+      block.columns.forEach((col, ci) => {
+        if (!col || !col.group || typeof col.field !== 'string' || !col.field) return
+        if (groupFields.has(col.field)) {
+          errors.push({
+            path: `${base}.columns.${ci}.field`,
+            message: `поле групповой колонки «${col.field}» повторяется: уровень задаётся именем поля`
+          })
+        }
+        groupFields.add(col.field)
+      })
+
       // выражения разбираются статически: грамматика — ошибка, неизвестное поле — предупреждение
       const knownFields = new Set(
         columnsByDataKey[block.dataKey].slice(firstNew).map(({ col }) => col.field).filter(Boolean)
@@ -1146,12 +1160,20 @@ function checkGaugeZones(block, base, errors) {
       for (const { col, path } of columnsByDataKey[block.dataKey].slice(firstNew)) {
         if (typeof col.expression !== 'string' || !col.expression) continue
         try {
-          const { fields } = analyzeExpression(col.expression)
+          const { fields, groupAggs } = analyzeExpression(col.expression)
           for (const name of fields) {
             if (knownFields.size && !knownFields.has(name)) {
               warnings.push({
                 path,
                 message: `в выражении поле «${name}» не встречается в колонках таблицы этого набора — проверьте имя`
+              })
+            }
+          }
+          for (const g of groupAggs || []) {
+            if (g.level && !groupFields.has(g.level)) {
+              errors.push({
+                path,
+                message: `в выражении уровень «${g.level}» не является групповой колонкой этой таблицы`
               })
             }
           }
@@ -1199,6 +1221,20 @@ function checkGaugeZones(block, base, errors) {
             errors.push({ path: cpath, message: 'groupTotal требует aggregate или expression' })
           }
         }
+        if (col.groupTotalLevel !== undefined) {
+          if (col.group) {
+            errors.push({ path: cpath, message: 'groupTotalLevel не для групповой колонки' })
+          } else if (!col.aggregate && !hasExpr) {
+            errors.push({ path: cpath, message: 'groupTotalLevel требует aggregate или expression' })
+          } else if (col.groupTotal === false) {
+            errors.push({ path: cpath, message: 'groupTotalLevel несовместим с groupTotal: false' })
+          } else if (typeof col.groupTotalLevel !== 'string' || !col.groupTotalLevel || !groupFields.has(col.groupTotalLevel)) {
+            errors.push({
+              path: cpath,
+              message: `groupTotalLevel: «${col.groupTotalLevel}» не является групповой колонкой этой таблицы`
+            })
+          }
+        }
         if (col.groupTogether) {
           if (!col.group) {
             errors.push({ path: cpath, message: 'groupTogether допустим только у групповой колонки' })
@@ -1224,8 +1260,8 @@ function checkGaugeZones(block, base, errors) {
             message: 'wrap у вычисляемой колонки: числа переносятся редко, проверьте ширину'
           })
         }
-        if (!col.group && col.aggregate && !hasField) {
-          errors.push({ path: cpath, message: 'агрегат требует поля field' })
+        if (!col.group && col.aggregate && !hasField && !hasExpr) {
+          errors.push({ path: cpath, message: 'агрегат требует field или expression' })
         }
         // Текст в строках итогов вместо суммы (ADR-190)
         const aggText = col.aggregateText ?? col.aggregate_text

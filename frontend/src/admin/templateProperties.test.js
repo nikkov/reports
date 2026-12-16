@@ -45,6 +45,7 @@ const VARIANTS = [
   { key: 'column', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', group: true }] }] }), needle: '"field"' },
   { key: 'column', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', group: true }, { field: 'y', title: 'Y', group: true }] }] }), needle: '"y"' },
   { key: 'column', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', aggregate: 'sum' }] }] }), needle: '"aggregate"' },
+  { key: 'column', tpl: base({ blocks: [{ type: 'table', dataKey: 'd', columns: [{ field: 'x', title: 'X', group: true }, { field: 'y', title: 'Y', aggregate: 'sum' }] }] }), needle: '"aggregate"' },
   { key: 'tableBlock', tpl: base({ blocks: [TABLE] }), needle: '"dataKey"' },
   { key: 'textBlock', tpl: base(), needle: '"text"' },
   { key: 'chartBlock', tpl: base({ blocks: [CHART('bar')] }), needle: '"chartType"' },

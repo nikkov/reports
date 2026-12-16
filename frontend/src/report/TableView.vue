@@ -304,7 +304,11 @@ const GROUP_AGG_RE = /\bgroup(?:Sum|Avg|Min|Max|Count|CountDistinct)\s*\(/
 // общий итог как «ближайшая группа» (ADR-221/223).
 const usesGroupModel = computed(() =>
   leafCols.value.some(
-    (c) => c.group || c.groupTotal || (typeof c.expression === 'string' && GROUP_AGG_RE.test(c.expression))
+    (c) =>
+      c.group ||
+      c.groupTotal ||
+      c.groupTotalLevel ||
+      (typeof c.expression === 'string' && (c.aggregate || GROUP_AGG_RE.test(c.expression)))
   )
 )
 const view = computed(() => (usesGroupModel.value ? groupedView() : flatView()))

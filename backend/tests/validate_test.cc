@@ -126,6 +126,13 @@ TEST_CASE("валидатор: агрегат требует поля, expressio
     REQUIRE(paths.count("blocks.0.columns.1") == 1);
 }
 
+TEST_CASE("валидатор: aggregate у expression допустим (ADR-225)") {
+    auto tpl = minimal();
+    tpl["blocks"][0]["columns"] = parse(R"json([
+        {"title":"A","expression":"sum(x) / sum(y)","aggregate":"sum"}])json");
+    REQUIRE(rep::validateTemplateJson(tpl, "").ok());
+}
+
 TEST_CASE("валидатор: колонка-заголовок не группируется и не содержит полей") {
     auto tpl = minimal();
     tpl["blocks"][0]["columns"] = parse(R"json([

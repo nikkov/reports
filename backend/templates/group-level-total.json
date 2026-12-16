@@ -1,0 +1,93 @@
+{
+  "version": 2,
+  "id": "group-level-total",
+  "title": "Итог вышестоящей группы",
+  "description": "Три уровня (регион → категория → товар). Колонка «Итого по категории» и выражение groupSum(amount, category) берут итог категории. У «Доли в категории» aggregate: sum — подытоги и общий итог считаются по значениям выражения, как у колонок со значениями.",
+  "params": [],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "sql": "WITH v(region, category, product, amount) AS (VALUES ('Север','Мебель','Стол',100),('Север','Мебель','Стул',50),('Север','Свет','Лампа',30),('Юг','Мебель','Шкаф',200),('Юг','Мебель','Полка',100)) SELECT region, category, product, amount FROM v ORDER BY region, category, product"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Три уровня: регион → категория → товар. «Итого по категории» (aggregate + groupTotalLevel: \"category\") и «Доля в категории» (amount / groupSum(amount, category)) считают итог категории — предка строки. У «Доли в категории» задан aggregate: sum: в подытоге категории сумма долей её товаров равна 100 %, в общем итоге — сумма долей всех детальных строк (300 %, по 100 % на категорию). Ячейки «Итого по категории» объединены на строки категории; подытог региона в колонке категории пуст.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Продажи: итог категории на строках товаров",
+      "dataKey": "sales",
+      "span": 12,
+      "subtotalLabel": "Итого {value}",
+      "columns": [
+        {
+          "field": "region",
+          "title": "Регион",
+          "group": true,
+          "subtotal": true
+        },
+        {
+          "field": "category",
+          "title": "Категория",
+          "group": true,
+          "subtotal": true
+        },
+        {
+          "field": "product",
+          "title": "Товар"
+        },
+        {
+          "field": "amount",
+          "title": "Сумма",
+          "type": "float",
+          "aggregate": "sum",
+          "format": "number",
+          "decimals": 0
+        },
+        {
+          "field": "amount",
+          "title": "Итого по категории",
+          "type": "float",
+          "aggregate": "sum",
+          "groupTotalLevel": "category",
+          "format": "number",
+          "decimals": 0
+        },
+        {
+          "title": "Доля в категории",
+          "expression": "amount / groupSum(amount, category)",
+          "type": "float",
+          "format": "percent",
+          "decimals": 0,
+          "aggregate": "sum"
+        },
+        {
+          "field": "amount",
+          "title": "Итого по региону",
+          "type": "float",
+          "aggregate": "sum",
+          "groupTotalLevel": "region",
+          "format": "number",
+          "decimals": 0
+        }
+      ]
+    }
+  ]
+}

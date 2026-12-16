@@ -573,3 +573,54 @@ describe('groupTotal (ADR-221)', () => {
     expect(validateTemplate(group).errors.some((e) => e.message.includes('groupTotal не для групповой'))).toBe(true)
   })
 })
+
+describe('groupTotalLevel и уровень в groupSum (ADR-224)', () => {
+  const tpl3 = () => {
+    const t = base()
+    t.blocks[1].columns = [
+      { field: 'region', title: 'Регион', group: true, subtotal: true },
+      { field: 'category', title: 'Категория', group: true },
+      { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+      { field: 'amount', title: 'Итого по категории', aggregate: 'sum', groupTotalLevel: 'category' },
+      { title: 'Доля', expression: 'amount / groupSum(amount, category)' }
+    ]
+    return t
+  }
+  it('принимает существующую групповую колонку', () => {
+    expect(validateTemplate(tpl3()).errors).toEqual([])
+  })
+  it('ловит неизвестный уровень у колонки и в выражении', () => {
+    const a = tpl3()
+    a.blocks[1].columns[3].groupTotalLevel = 'nope'
+    expect(validateTemplate(a).errors.some((e) => e.message.includes('groupTotalLevel'))).toBe(true)
+    const b = tpl3()
+    b.blocks[1].columns[4].expression = 'amount / groupSum(amount, nope)'
+    expect(validateTemplate(b).errors.some((e) => e.message.includes('уровень «nope»'))).toBe(true)
+  })
+  it('ловит groupTotalLevel без aggregate/expression и с groupTotal: false', () => {
+    const a = tpl3()
+    a.blocks[1].columns[2] = { field: 'amount', title: 'Сумма', groupTotalLevel: 'category' }
+    expect(validateTemplate(a).errors.some((e) => e.message.includes('groupTotalLevel требует'))).toBe(true)
+    const b = tpl3()
+    b.blocks[1].columns[3].groupTotal = false
+    expect(validateTemplate(b).errors.some((e) => e.message.includes('несовместим'))).toBe(true)
+  })
+  it('второй аргумент запрещён у обычного sum', () => {
+    const t = tpl3()
+    t.blocks[1].columns[4].expression = 'amount / sum(amount, category)'
+    expect(validateTemplate(t).errors.some((e) => e.message.includes('не принимает второй аргумент'))).toBe(true)
+  })
+})
+
+describe('aggregate у expression (ADR-225)', () => {
+  it('разрешает aggregate вместе с expression', () => {
+    const t = base()
+    t.blocks[1].columns.push({ title: 'Доля', expression: 'amount / sum(amount)', aggregate: 'sum' })
+    expect(validateTemplate(t).errors.filter((e) => e.message.includes('агрегат'))).toEqual([])
+  })
+  it('по-прежнему требует field или expression', () => {
+    const t = base()
+    t.blocks[1].columns.push({ title: 'Пустая', aggregate: 'sum' })
+    expect(validateTemplate(t).errors.some((e) => e.message.includes('агрегат требует'))).toBe(true)
+  })
+})

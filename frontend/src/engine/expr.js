@@ -48,8 +48,13 @@ function tokenize(input) {
       }
       continue
     }
-    if ('+-*/()'.includes(ch)) {
-      tokens.push({ type: ch === '(' || ch === ')' ? ch : 'op', value: ch })
+    if ('+-*/'.includes(ch)) {
+      tokens.push({ type: 'op', value: ch })
+      i++
+      continue
+    }
+    if ('(),'.includes(ch)) {
+      tokens.push({ type: ch, value: ch })
       i++
       continue
     }
@@ -79,8 +84,8 @@ export function analyzeExpression(expression) {
       fields.add(name)
       return 1
     },
-    groupAgg: (fn, name) => {
-      groupAggs.push({ fn, field: name })
+    groupAgg: (fn, name, level) => {
+      groupAggs.push(level ? { fn, field: name, level } : { fn, field: name })
       fields.add(name)
       return 1
     }
@@ -117,12 +122,20 @@ export function evaluate(expression, scope) {
       if (!open || open.type !== '(') throw new Error(`после ${t.value} ожидалась «(»`)
       const arg = next()
       if (!arg || arg.type !== 'ident') throw new Error(`аргумент ${t.value}() должен быть именем поля`)
-      const close = next()
+      let level = null
+      let close = next()
+      if (close && close.type === ',') {
+        const lv = next()
+        if (!lv || lv.type !== 'ident') throw new Error(`аргумент ${t.value}() должен быть именем поля`)
+        level = lv.value
+        close = next()
+      }
       if (!close || close.type !== ')') throw new Error('не закрыта скобка в функции')
       const isGroup = Object.prototype.hasOwnProperty.call(GROUP_FUNCS, t.value)
+      if (level && !isGroup) throw new Error(`функция ${t.value}() не принимает второй аргумент`)
       const fn = isGroup ? GROUP_FUNCS[t.value] : t.value
       const handler = isGroup ? scope.groupAgg || scope.agg : scope.agg
-      const v = handler ? handler(fn, arg.value) : undefined
+      const v = handler ? handler(fn, arg.value, level) : undefined
       return v === undefined || v === null ? null : Number(v)
     }
 

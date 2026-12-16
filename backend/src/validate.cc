@@ -220,8 +220,8 @@ void checkTableBlock(ValidationResult &r,
                 addWarning(r, cpath,
                            "wrap у вычисляемой колонки: числа переносятся редко, проверьте ширину");
             }
-            if (!group && !col["aggregate"].isNull() && !hasField) {
-                addError(r, cpath, "агрегат требует поля field");
+            if (!group && !col["aggregate"].isNull() && !hasField && !hasExpr) {
+                addError(r, cpath, "агрегат требует field или expression");
             }
             // Текст в строках итогов вместо суммы (ADR-190); aggregate_text — синоним
             const bool hasAggText = col.isMember("aggregateText") || col.isMember("aggregate_text");

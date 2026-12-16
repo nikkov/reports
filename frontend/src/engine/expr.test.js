@@ -71,3 +71,31 @@ describe('group-функции выражений (ADR-223)', () => {
     expect(evaluate('groupSum(amount)', { field: () => 7, agg: () => 70 })).toBe(70)
   })
 })
+
+describe('groupSum с уровнем группы (ADR-224)', () => {
+  it('analyzeExpression сохраняет уровень второго аргумента', () => {
+    expect(analyzeExpression('amount / groupSum(amount, category)')).toEqual({
+      fields: ['amount'],
+      aggs: [],
+      groupAggs: [{ fn: 'sum', field: 'amount', level: 'category' }]
+    })
+  })
+
+  it('второй аргумент передаётся в groupAgg только у group-функций', () => {
+    const seen = []
+    const scope = {
+      field: () => 1,
+      agg: () => 1,
+      groupAgg: (fn, name, level) => {
+        seen.push({ fn, name, level })
+        return 10
+      }
+    }
+    expect(evaluate('groupSum(amount, category) / groupSum(amount)', scope)).toBe(1)
+    expect(seen).toEqual([
+      { fn: 'sum', name: 'amount', level: 'category' },
+      { fn: 'sum', name: 'amount', level: null }
+    ])
+    expect(() => evaluate('sum(amount, category)', scope)).toThrow(/не принимает второй аргумент/)
+  })
+})

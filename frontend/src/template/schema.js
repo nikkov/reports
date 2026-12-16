@@ -730,6 +730,11 @@ export default {
           "type": "boolean",
           "description": "в детальных строках показывать итог ближайшей группы (нужен aggregate или expression; ADR-221)"
         },
+        "groupTotalLevel": {
+          "type": "string",
+          "minLength": 1,
+          "description": "поле групповой колонки, итог которой показывать в колонке (вышестоящий уровень; ADR-224)"
+        },
         "aggregateText": {
           "type": "string",
           "minLength": 1,

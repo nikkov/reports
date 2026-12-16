@@ -438,3 +438,119 @@ describe('buildTableModel: group-функции в выражениях', () => 
     expect(m.rows.map((r) => r.values[1])).toEqual([0.25, 0.75])
   })
 })
+
+// ADR-224: итог выбранной (вышестоящей) группы по имени групповой колонки.
+describe('buildTableModel: итог группы выбранного уровня', () => {
+  const cols = [
+    { field: 'region', title: 'Регион', group: true },
+    { field: 'category', title: 'Категория', group: true },
+    { field: 'product', title: 'Товар', group: true },
+    { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+    { field: 'amount', title: 'Итого по категории', aggregate: 'sum', groupTotalLevel: 'category' },
+    { title: 'Доля в категории', expression: 'amount / groupSum(amount, category)' },
+    { field: 'amount', title: 'Итого по региону', aggregate: 'sum', groupTotalLevel: 'region' }
+  ]
+  const rows = [
+    { region: 'Север', category: 'Мебель', product: 'Стол', amount: 100 },
+    { region: 'Север', category: 'Мебель', product: 'Стул', amount: 50 },
+    { region: 'Север', category: 'Свет', product: 'Лампа', amount: 30 },
+    { region: 'Юг', category: 'Мебель', product: 'Шкаф', amount: 200 },
+    { region: 'Юг', category: 'Мебель', product: 'Полка', amount: 100 }
+  ]
+
+  it('на детальных строках считает по выбранному предку и объединяет по нему', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    expect(m.rows.map((r) => r.kind)).toEqual(['detail', 'detail', 'detail', 'detail', 'detail'])
+    expect(m.rows.map((r) => r.values[4])).toEqual([150, 150, 30, 300, 300])
+    expect(m.rows.map((r) => r.values[6])).toEqual([180, 180, 180, 300, 300])
+    expect(m.rows[0].values[5]).toBeCloseTo(100 / 150)
+    expect(m.rows[1].values[5]).toBeCloseTo(50 / 150)
+    expect(m.rows[2].values[5]).toBeCloseTo(1)
+    // объединение по категории: Север/Мебель — 2 строки, Юг/Мебель — 2 строки
+    expect(m.merges.filter((x) => x.col === 4)).toEqual([
+      { row: 0, col: 4, rowspan: 2, colspan: 1 },
+      { row: 3, col: 4, rowspan: 2, colspan: 1 }
+    ])
+    // объединение по региону: Север — 3 строки, Юг — 2
+    expect(m.merges.filter((x) => x.col === 6)).toEqual([
+      { row: 0, col: 6, rowspan: 3, colspan: 1 },
+      { row: 3, col: 6, rowspan: 2, colspan: 1 }
+    ])
+  })
+
+  it('на подытогах берёт предка/себя, выше целевого уровня и в общем итоге — пусто', () => {
+    const c = [
+      { field: 'region', title: 'Регион', group: true, subtotal: true },
+      { field: 'category', title: 'Категория', group: true, subtotal: true },
+      { field: 'product', title: 'Товар', group: true, subtotal: true },
+      { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+      { field: 'amount', title: 'Итого по категории', aggregate: 'sum', groupTotalLevel: 'category' },
+      { title: 'Итог категории', expression: 'groupSum(amount, category)' }
+    ]
+    const m = buildTableModel(rows, c, { grandTotal: true })
+    const findSub = (level, first) =>
+      m.rows.find((r) => r.kind === 'subtotal' && r.level === level && r.groupPath[0] === first)
+
+    // подытог товара (уровень 3) — итог категории-предка
+    const productSub = m.rows.find(
+      (r) => r.kind === 'subtotal' && r.level === 2 && r.groupPath[0] === 'Север' && r.groupPath[1] === 'Мебель'
+    )
+    expect(productSub.values[4]).toBe(150)
+    expect(productSub.values[5]).toBe(150)
+
+    // подытог категории (уровень 2) — своя группа
+    expect(findSub(1, 'Север').values[4]).toBe(150)
+    expect(findSub(1, 'Север').values[5]).toBe(150)
+
+    // подытог региона (уровень 1) — категории нет, пусто
+    const regionSub = findSub(0, 'Север')
+    expect(regionSub.values[4]).toBeNull()
+    expect(regionSub.values[5]).toBeNull()
+
+    // общий итог — для явного уровня пусто
+    const grand = m.rows.at(-1)
+    expect(grand.kind).toBe('grandtotal')
+    expect(grand.values[4]).toBeNull()
+    expect(grand.values[5]).toBeNull()
+  })
+})
+
+// ADR-225: aggregate у колонки с expression — подытоги и общий итог по значениям выражения.
+describe('buildTableModel: aggregate у вычисляемой колонки', () => {
+  const cols = [
+    { field: 'region', title: 'Регион', group: true, subtotal: true },
+    { field: 'category', title: 'Категория', group: true, subtotal: true },
+    { field: 'product', title: 'Товар' },
+    { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+    { title: 'Доля в категории', expression: 'amount / groupSum(amount, category)', aggregate: 'sum' },
+    { title: 'Половина', expression: 'amount * 0.5', aggregate: 'sum' }
+  ]
+  const rows = [
+    { region: 'Север', category: 'Мебель', product: 'Стол', amount: 100 },
+    { region: 'Север', category: 'Мебель', product: 'Стул', amount: 50 },
+    { region: 'Север', category: 'Свет', product: 'Лампа', amount: 30 },
+    { region: 'Юг', category: 'Мебель', product: 'Шкаф', amount: 200 },
+    { region: 'Юг', category: 'Мебель', product: 'Полка', amount: 100 }
+  ]
+
+  it('в детальных строках — выражение, в подытогах и ИТОГО — агрегат значений выражения', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: true })
+    const details = m.rows.filter((r) => r.kind === 'detail')
+    expect(details[0].values[4]).toBeCloseTo(100 / 150)
+    expect(details.map((r) => r.values[5])).toEqual([50, 25, 15, 100, 50])
+
+    const catSub = (first, second) =>
+      m.rows.find((r) => r.kind === 'subtotal' && r.level === 1 && r.groupPath[0] === first && r.groupPath[1] === second)
+    expect(catSub('Север', 'Мебель').values[4]).toBeCloseTo(1)
+    expect(catSub('Север', 'Свет').values[4]).toBeCloseTo(1)
+    expect(catSub('Север', 'Мебель').values[5]).toBe(75)
+    // регион: сумма долей двух категорий = 2 (200 %)
+    const region = m.rows.find((r) => r.kind === 'subtotal' && r.level === 0 && r.groupPath[0] === 'Север')
+    expect(region.values[4]).toBeCloseTo(2)
+    expect(region.values[5]).toBe(90)
+    // общий итог: сумма долей всех детальных строк = 3 (по 1 на категорию)
+    const grand = m.rows.at(-1)
+    expect(grand.values[4]).toBeCloseTo(3)
+    expect(grand.values[5]).toBe(240)
+  })
+})
