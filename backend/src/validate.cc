@@ -233,9 +233,9 @@ void checkTableBlock(ValidationResult &r,
                 } else if (utf8Length(text) > 200) {
                     addError(r, cpath, "aggregateText: не длиннее 200 символов");
                 }
-                if (group || col["subtotal"].asBool()) {
+                if (col["subtotal"].asBool()) {
                     addError(r, cpath,
-                             "aggregateText не для групповой колонки: подпись итога задаётся subtotalLabel");
+                             "aggregateText не для колонки с subtotal: подпись итога задаётся subtotalLabel");
                 }
                 if (!col["aggregate"].isNull()) {
                     addWarning(r, cpath, "заданы и aggregate, и aggregateText: в итогах будет текст");

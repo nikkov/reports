@@ -180,6 +180,7 @@ const STATIC = {
 const COLUMN_PROPERTIES = {
   group: true,
   subtotal: true,
+  hideInSubtotal: true,
   hidden: true,
   wrap: true,
   aggregate: 'sum',
@@ -655,7 +656,10 @@ export function propertyItems(context, template = {}) {
   if (context.defKey === 'root') catalog = rootItems()
   else if (context.defKey === 'column') {
     catalog = Array.isArray(context.object && context.object.children) ? {} : { ...COLUMN_PROPERTIES }
-    if (context.object && context.object.group !== true) delete catalog.subtotal
+    if (context.object && context.object.group !== true) {
+      delete catalog.subtotal
+      delete catalog.hideInSubtotal
+    }
     if (context.object && context.object.group === true && hasPreviousGroupColumn(template, context.object.field)) {
       catalog.groupTogether = true
     }

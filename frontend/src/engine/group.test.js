@@ -554,3 +554,79 @@ describe('buildTableModel: aggregate у вычисляемой колонки', 
     expect(grand.values[5]).toBe(240)
   })
 })
+
+// ADR-227: вычисляемая групповая колонка и итог по групповой колонке на строке предка.
+describe('buildTableModel: групповая колонка-expression и aggregate у группы', () => {
+  it('expression в групповой колонке считается и участвует в группировке', () => {
+    const cols = [
+      { field: 'cat', title: 'Категория', group: true, subtotal: true },
+      { field: 'amount', title: 'Сумма', aggregate: 'sum' },
+      { title: 'Двойная', expression: 'amount * 2', group: true, aggregate: 'sum' }
+    ]
+    const rows = [
+      { cat: 'А', amount: 10 },
+      { cat: 'А', amount: 20 },
+      { cat: 'Б', amount: 5 }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const details = m.rows.filter((r) => r.kind === 'detail')
+    expect(details.map((r) => r.values[2])).toEqual([20, 40, 10])
+    expect(details.map((r) => r.groupPath)).toEqual([['А', '20'], ['А', '40'], ['Б', '10']])
+    // подытог категории А: сумма значений групповой колонки (20 + 40), не по строкам-деталям повторно
+    const subA = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'А')
+    expect(subA.values[1]).toBe(30)
+    expect(subA.values[2]).toBe(60)
+  })
+
+  it('aggregate у групповой колонки-поля суммирует значения групп, а не дубли строк', () => {
+    const cols = [
+      { field: 'cat', title: 'Категория', group: true, subtotal: true },
+      { field: 'comp', title: 'Компонент', group: true },
+      { field: 'val', title: 'Масса', group: true, aggregate: 'sum' }
+    ]
+    const rows = [
+      { cat: 'А', comp: 'X', val: 10 },
+      { cat: 'А', comp: 'X', val: 10 },
+      { cat: 'А', comp: 'Y', val: 5 },
+      { cat: 'Б', comp: 'Z', val: 7 }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: true })
+    const subA = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'А')
+    expect(subA.values[2]).toBe(15) // группы X(10) и Y(5), значение 10 не удвоено
+    const grand = m.rows.at(-1)
+    expect(grand.values[2]).toBe(22)
+  })
+})
+
+// ADR-228: колонки продукта скрыты в подытоге, подпись — в колонке компонента.
+describe('buildTableModel: hideInSubtotal и aggregateText у групповой колонки', () => {
+  const cols = [
+    { field: 'prod', title: 'Продукт', group: true, subtotal: true, hideInSubtotal: true },
+    { field: 'comp', title: 'Компонент', group: true, aggregateText: 'Итого компоненты {value}' },
+    { field: 'amount', title: 'Масса', aggregate: 'sum' }
+  ]
+  const rows = [
+    { prod: 'Бензин 1', comp: 'А', amount: 10 },
+    { prod: 'Бензин 1', comp: 'Б', amount: 5 },
+    { prod: 'Бензин 2', comp: 'А', amount: 7 }
+  ]
+
+  it('первые колонки продукта в подытоге пустые, текст — в колонке компонента', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const sub1 = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'Бензин 1')
+    expect(sub1.values[0]).toBe('')
+    expect(sub1.values[1]).toBe('Итого компоненты Бензин 1')
+    expect(sub1.values[2]).toBe(15)
+    const sub2 = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'Бензин 2')
+    expect(sub2.values[0]).toBe('')
+    expect(sub2.values[1]).toBe('Итого компоненты Бензин 2')
+    expect(sub2.values[2]).toBe(7)
+  })
+
+  it('на детальных строках значения групповых колонок на месте', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const details = m.rows.filter((r) => r.kind === 'detail')
+    expect(details.map((r) => r.values[0])).toEqual(['Бензин 1', 'Бензин 1', 'Бензин 2'])
+    expect(details.map((r) => r.values[1])).toEqual(['А', 'Б', 'А'])
+  })
+})

@@ -1092,10 +1092,10 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
 | `title` | string | заголовок (обязателен) |
 | `field` | string | поле из набора данных |
 | `expression` | string | вычисляемое значение (см. `expressions.md`); с `field` несовместимо |
-| `group` | boolean | колонка группировки; групповые колонки обязаны идти **первыми** |
+| `group` | boolean | колонка группировки; групповые колонки обязаны идти **первыми**; ключ группы — `field` или `expression` (вычисляемая группа, ADR-227) |
 | `groupTogether` | boolean | войти в уровень предыдущей групповой колонки: значения пары образуют одну группу (ADR-212); только у `group`-колонки не первой |
 | `subtotal` | boolean | печатать подытог по группе; только у `group`-колонки |
-| `aggregate` | enum | `sum`, `avg`, `min`, `max`, `count`, `countDistinct`; требует `field` или `expression`; у `expression` подытоги/общий итог агрегируют значения выражения по детальным строкам (ADR-225) |
+| `aggregate` | enum | `sum`, `avg`, `min`, `max`, `count`, `countDistinct`; требует `field` или `expression`; у `expression` подытоги/общий итог агрегируют значения выражения по детальным строкам (ADR-225); у групповой колонки — значения ключей групп на строке предка, каждый узел группы считается один раз (ADR-227) |
 | `groupTotal` | boolean | в детальных строках показывать итог ближайшей (самой глубокой) группы, ячейки группы объединяются вертикально; требует `aggregate` или `expression`, ADR-221 |
 | `groupTotalLevel` | string | поле групповой колонки — итог выбранной (вышестоящей) группы на детальных строках; само включает режим итога и объединение по этой группе; требует `aggregate` или `expression`, ADR-224 |
 | `format` | enum | `number`, `percent`, `currency`, `date`, `integer` |
@@ -1183,6 +1183,56 @@ REP_CONN_FINANCE_PASSWORD=…   # из хранилища секретов, не
   (`/api/report/export.xlsx`) колонку `groupTotal` и выражения не пересчитывает.
 
 Пример — шаблон `group-total`.
+
+### Вычисляемая группа и итог по групповой колонке (ADR-227)
+
+Групповая колонка может быть вычисляемой: вместо `field` задайте `expression` — ключ группы
+и ячейка строки берутся из выражения, оно участвует в группировке и в `groupPath` наравне с
+обычными группами (например, `"expression": "comp_value", "group": true`).
+
+У групповой колонки с `aggregate` (`sum/avg/min/max/count/countDistinct`) на строке
+**предка** (подытог более высокого уровня и общий итог) выводится агрегат **значений ключей
+групп** этого уровня под предком: каждый узел группы считается один раз, а не на каждую
+детальную строку. Это позволяет выводить сумму «Масса по линиям, т» в её же колонке в
+подытоге группы, включающей первые четыре колонки (через `groupTogether: true` у 2–4-й
+колонок), не дублируя массу по строкам-деталям:
+
+```json
+{ "field": "prod_name", "title": "Наименование продукта", "group": true, "subtotal": true },
+{ "field": "group_id", "title": "ID", "group": true, "groupTogether": true },
+{ "field": "dst_name", "title": "Продуктовый резервуар", "group": true, "groupTogether": true },
+{ "field": "prod_value", "title": "Масса продукта, т", "group": true, "groupTogether": true },
+{ "field": "comp_name", "title": "Наименование компонента", "group": true },
+{ "field": "comp_value", "title": "Масса по линиям, т", "group": true, "aggregate": "sum" },
+{ "expression": "comp_value", "title": "Масса комп, т", "group": true, "aggregate": "sum" }
+```
+
+В строках товаров «Масса комп, т» считается выражением, а в строках «Итого …» по группе
+обе колонки массы показывают сумму по значениям ключей групп. Серверный экспорт
+(`/api/report/export.xlsx`) выражения и вычисляемые группы не пересчитывает; экран, печать
+и клиентский Excel работают.
+
+### Подпись подытога в другой колонке и скрытие групп в подытогах (ADR-228)
+
+- `hideInSubtotal: true` у групповой колонки — в строках подытогов и общего итога её ячейка
+  остаётся пустой (значения группы на детальных строках не меняются). Так первые четыре
+  колонки продукта можно убрать из строки подытога.
+- `aggregateText` у групповой колонки **без** `subtotal` — в строках подытогов, уровень
+  которых выше этой колонки, выводит текст; `{value}` заменяется значением группы-предка
+  (первым значением её уровня). Так подпись «Итого компоненты {value}» выводится в колонке
+  «Наименование компонента», а суммы — только в колонках с `aggregate`.
+- Если у уровня с `subtotal: true` все его колонки помечены `hideInSubtotal`, подпись
+  `subtotalLabel` в этом уровне не печатается — её задаёт `aggregateText` колонки-потомка.
+
+```json
+{ "field": "prod_name", "title": "Наименование продукта", "group": true, "subtotal": true, "hideInSubtotal": true },
+{ "field": "group_id", "title": "ID", "group": true, "groupTogether": true, "hideInSubtotal": true },
+{ "field": "dst_name", "title": "Продуктовый резервуар", "group": true, "groupTogether": true, "hideInSubtotal": true },
+{ "field": "prod_value", "title": "Масса продукта, т", "group": true, "groupTogether": true, "hideInSubtotal": true },
+{ "field": "comp_name", "title": "Наименование компонента", "group": true, "aggregateText": "Итого компоненты {value}" },
+{ "field": "comp_value", "title": "Масса по линиям, т", "group": true, "aggregate": "sum" },
+{ "expression": "comp_value", "title": "Масса комп, т", "group": true, "aggregate": "sum" }
+```
 
 ### Подытог строкой или итог в колонке (ADR-226)
 

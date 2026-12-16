@@ -29,9 +29,15 @@ export function groupLevelsOf(columns) {
 
 const LEVEL_SEP = '\u0002'
 
+function groupRawValue(col, row) {
+  // Групповая колонка может быть вычисляемой (ADR-227): ключ группы — значение expression.
+  if (typeof col.expression === 'string' && col.expression) return evaluateRowExpression(col.expression, row)
+  return row[col.field]
+}
+
 function levelValues(level, row, nullLabel) {
   return level.columns.map(({ col }) => {
-    const raw = row[col.field]
+    const raw = groupRawValue(col, row)
     return isNullKey(raw) ? nullLabel : String(raw)
   })
 }
@@ -184,10 +190,12 @@ export function buildTableModel(rows, columns, opts = {}) {
   const aggCols = columns.filter((c) => c.aggregate && c.field)
   const exprCols = columns.filter((c) => c.expression)
   const groupLevelByField = new Map()
+  const groupColumnInfo = new Map()
   levels.forEach((level, li) => {
-    for (const { col } of level.columns) {
+    level.columns.forEach(({ col, index }, pos) => {
       if (col.field && !groupLevelByField.has(col.field)) groupLevelByField.set(col.field, li)
-    }
+      groupColumnInfo.set(index, { level: li, pos })
+    })
   })
   const hasGroupTotalMode = (col) =>
     !col.group &&
@@ -302,6 +310,23 @@ export function buildTableModel(rows, columns, opts = {}) {
     return out
   }
 
+  // Итог по групповой колонке на строке предка: значение ключа группы считается один раз
+  // на узел своего уровня (ADR-227), а не на каждую детальную строку внутри группы.
+  const groupLevelAgg = (source, colLevel, pos, fn) => {
+    const acc = emptyAcc()
+    const walk = (n) => {
+      for (const child of n.children.values()) {
+        if (child.level === colLevel) {
+          addAccValue(acc, child.values?.[pos])
+        } else if (child.level < colLevel) {
+          walk(child)
+        }
+      }
+    }
+    walk(source)
+    return aggAccValue(acc, fn)
+  }
+
   const flat = []
 
   // Группа раскрыта, если её нет в множестве свёрнутых.
@@ -310,18 +335,23 @@ export function buildTableModel(rows, columns, opts = {}) {
   // Строка группы: предки держат свои значения, в своей колонке — подпись итога.
   // У пары (groupTogether) значения обеих колонок видны, подпись — в первой (ADR-212).
   const fillGroupCells = (row, node, level) => {
+    // hideInSubtotal (ADR-228): колонка не выводится в строках подытогов/итогов;
+    // подпись уровня ищет первую видимую колонку без этого флага.
     for (let l = 0; l < level; l++) {
       levels[l].columns.forEach(({ index }, pos) => {
+        if (columns[index].hideInSubtotal) return
         row.values[index] = node.displayPath[l][pos]
       })
     }
     const own = levels[level].columns
     own.forEach(({ index }, pos) => {
+      if (columns[index].hideInSubtotal) return
       // скрытая групповая колонка остаётся пустой: подпись уходит в первую видимую (ADR-191)
       if (!columns[index].hidden) row.values[index] = node.values[pos]
     })
-    const labelCell = own.find(({ index }) => !columns[index].hidden) || own[0]
-    row.values[labelTarget(labelCell.index)] = subtotalText(node.values[0])
+    const ownLabel = own.filter(({ index }) => !columns[index].hideInSubtotal)
+    const labelCell = ownLabel.find(({ index }) => !columns[index].hidden) || ownLabel[0]
+    if (labelCell) row.values[labelTarget(labelCell.index)] = subtotalText(node.values[0])
   }
 
   // groupTotal (ADR-221): в детальной строке считаем колонку по ближайшей группе строки,
@@ -339,7 +369,32 @@ export function buildTableModel(rows, columns, opts = {}) {
       if (col.group) {
         // детальная строка несёт своё значение (объединение покажет его на первой строке блока);
         // в строках итогов значения групп заполняет fillGroupCells
-        values[i] = rowScope ? rowScope[col.field] : ''
+        if (rowScope) {
+          if (col.expression) values[i] = evaluateRowExpression(col.expression, rowScope)
+          else values[i] = col.field ? rowScope[col.field] : null
+        } else {
+          const info = groupColumnInfo.get(i)
+          const aggText = col.aggregateText ?? col.aggregate_text
+          if (col.hideInSubtotal) {
+            values[i] = ''
+          } else if (aggText !== undefined && (kind === 'grandtotal' || (info && node && node.level < info.level))) {
+            // Текст в строке итога у групповой колонки-потомка (ADR-228): {value} — значение
+            // группы-предка (первое значение уровня подытога), в общем итоге без {value}.
+            const tpl = String(aggText)
+            const value = node && node.level >= 0 ? node.values?.[0] ?? '' : ''
+            values[i] = tpl.includes('{value}') && !value ? '' : tpl.split('{value}').join(value)
+          } else if (info && col.aggregate) {
+            if (kind === 'grandtotal') {
+              values[i] = groupLevelAgg(root, info.level, info.pos, col.aggregate)
+            } else if (node && typeof node.level === 'number' && node.level >= 0 && node.level < info.level) {
+              values[i] = groupLevelAgg(node, info.level, info.pos, col.aggregate)
+            } else {
+              values[i] = ''
+            }
+          } else {
+            values[i] = ''
+          }
+        }
       } else if (!rowScope && (col.aggregateText || col.aggregate_text)) {
         // В строке итога вместо агрегата или выражения — текст из шаблона (ADR-190);
         // {value} — значение группы, в общем итоге его нет

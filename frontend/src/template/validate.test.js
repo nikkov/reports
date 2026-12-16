@@ -624,3 +624,17 @@ describe('aggregate у expression (ADR-225)', () => {
     expect(validateTemplate(t).errors.some((e) => e.message.includes('агрегат требует'))).toBe(true)
   })
 })
+
+describe('hideInSubtotal и aggregateText у группы (ADR-228)', () => {
+  it('hideInSubtotal только у групповой колонки, aggregateText можно у группы без subtotal', () => {
+    const t = base()
+    t.blocks[1].columns[1].hideInSubtotal = true
+    expect(validateTemplate(t).errors.some((e) => e.message.includes('hideInSubtotal'))).toBe(true)
+    const g = base()
+    g.blocks[1].columns[1] = { field: 'product', title: 'Компонент', group: true, aggregateText: 'Итого компоненты {value}' }
+    expect(validateTemplate(g).errors.filter((e) => e.message.includes('aggregateText'))).toEqual([])
+    const s = base()
+    s.blocks[1].columns[0].aggregateText = 'Итого {value}'
+    expect(validateTemplate(s).errors.some((e) => e.message.includes('aggregateText не для колонки с subtotal'))).toBe(true)
+  })
+})

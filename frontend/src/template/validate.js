@@ -1214,6 +1214,9 @@ function checkGaugeZones(block, base, errors) {
         if (col.subtotal && !col.group) {
           errors.push({ path: cpath, message: 'подытог допустим только у групповой колонки' })
         }
+        if (col.hideInSubtotal && !col.group) {
+          errors.push({ path: cpath, message: 'hideInSubtotal допустим только у групповой колонки' })
+        }
         if (col.groupTotal) {
           if (col.group) {
             errors.push({ path: cpath, message: 'groupTotal не для групповой колонки' })
@@ -1274,10 +1277,10 @@ function checkGaugeZones(block, base, errors) {
             // а сервер раньше считал ещё и байты, поэтому кириллица упиралась вдвое раньше (ADR-203)
             errors.push({ path: cpath, message: 'aggregateText: не длиннее 200 символов' })
           }
-          if (col.group || col.subtotal) {
+          if (col.subtotal) {
             errors.push({
               path: cpath,
-              message: 'aggregateText не для групповой колонки: подпись итога задаётся subtotalLabel'
+              message: 'aggregateText не для колонки с subtotal: подпись итога задаётся subtotalLabel'
             })
           }
           if (col.aggregate) {

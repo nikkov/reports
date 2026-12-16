@@ -709,6 +709,10 @@ export default {
         "subtotal": {
           "type": "boolean"
         },
+        "hideInSubtotal": {
+          "type": "boolean",
+          "description": "не выводить колонку (групповую) в строках подытогов и общего итога; ADR-228"
+        },
         "hidden": {
           "type": "boolean"
         },
