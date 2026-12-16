@@ -388,3 +388,53 @@ describe('buildTableModel: groupTotal в колонке', () => {
     expect(m.merges).toContainEqual({ row: 0, col: 1, rowspan: 2, colspan: 1 })
   })
 })
+
+// groupSum и родственные (ADR-223): итог ближайшей группы в выражении без groupTotal.
+describe('buildTableModel: group-функции в выражениях', () => {
+  const cols = [
+    { field: 'region', title: 'Регион', group: true, subtotal: true },
+    { field: 'category', title: 'Категория', group: true },
+    { field: 'product', title: 'Товар' },
+    { field: 'amount', title: 'Сумма' },
+    { title: 'Доля в категории', expression: 'amount / groupSum(amount)' },
+    { title: 'Сумма категории', expression: 'groupSum(amount)' },
+    { title: 'Товаров в категории', expression: 'groupCount(amount)' }
+  ]
+  const rows = [
+    { region: 'Север', category: 'А', product: 'p1', amount: 100 },
+    { region: 'Север', category: 'А', product: 'p2', amount: 50 },
+    { region: 'Север', category: 'Б', product: 'p3', amount: 25 },
+    { region: 'Юг', category: 'А', product: 'p4', amount: 200 },
+    { region: 'Юг', category: 'А', product: 'p5', amount: 100 }
+  ]
+
+  it('считает выражения по ближайшей группе и не меняет обычные суммы строки', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: true })
+    const details = m.rows.filter((r) => r.kind === 'detail')
+    expect(details.map((r) => r.groupPath.join('/'))).toEqual([
+      'Север/А', 'Север/А', 'Север/Б', 'Юг/А', 'Юг/А'
+    ])
+    expect(details[0].values[4]).toBeCloseTo(100 / 150)
+    expect(details[1].values[4]).toBeCloseTo(50 / 150)
+    expect(details[3].values[4]).toBeCloseTo(200 / 300)
+    expect(details.map((r) => r.values[5])).toEqual([150, 150, 25, 300, 300])
+    expect(details.map((r) => r.values[6])).toEqual([2, 2, 1, 2, 2])
+
+    const north = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'Север')
+    expect(north.values[5]).toBe(175) // groupSum на строке подытога — итог региона
+    expect(north.values[6]).toBe(3)
+
+    const grand = m.rows.at(-1)
+    expect(grand.values[5]).toBe(475)
+    expect(grand.values[6]).toBe(5)
+  })
+
+  it('в плоской таблице groupSum берёт общий итог', () => {
+    const flatCols = [
+      { field: 'amount', title: 'Сумма' },
+      { title: 'Доля', expression: 'amount / groupSum(amount)' }
+    ]
+    const m = buildTableModel([{ amount: 10 }, { amount: 30 }], flatCols, { grandTotal: false })
+    expect(m.rows.map((r) => r.values[1])).toEqual([0.25, 0.75])
+  })
+})

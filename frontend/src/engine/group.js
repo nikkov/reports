@@ -3,7 +3,7 @@
 // всё, включая объединения, выводится из массива строк.
 import { evaluate } from './expr.js'
 
-const FUNCS = new Set(['sum', 'avg', 'min', 'max', 'count', 'countDistinct'])
+const FUNCS = new Set(['sum', 'avg', 'min', 'max', 'count', 'countDistinct', 'groupSum', 'groupAvg', 'groupMin', 'groupMax', 'groupCount', 'groupCountDistinct'])
 
 const SEP = '\u0001'
 
@@ -69,7 +69,7 @@ function aggregateFields(columns) {
   for (const col of columns) {
     if (col.field && col.aggregate) fields.add(col.field)
     if (col.expression) {
-      for (const m of col.expression.matchAll(/(?:sum|avg|min|max|count|countDistinct)\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)/g)) {
+      for (const m of col.expression.matchAll(/(?:groupSum|groupAvg|groupMin|groupMax|groupCount|groupCountDistinct|sum|avg|min|max|count|countDistinct)\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)/g)) {
         fields.add(m[1])
       }
     }
@@ -123,11 +123,18 @@ function aggValue(acc, fn, field) {
   }
 }
 
-function evalExpression(expression, rowScope, acc) {
+function evalExpression(expression, rowScope, acc, groupAcc) {
+  // Обычные агрегаты берут acc области (в детальной строке — саму строку), а groupSum()
+  // и родственные — acc ближайшей группы строки (ADR-223).
+  const normalAcc = acc || (rowScope ? rowAccumulator(expression, rowScope) : null)
   try {
     return evaluate(expression, {
       field: (name) => (rowScope ? rowScope[name] : undefined),
-      agg: (fn, name) => (acc ? aggValue(acc, fn, name) : undefined)
+      agg: (fn, name) => (normalAcc ? aggValue(normalAcc, fn, name) : undefined),
+      groupAgg: (fn, name) => {
+        const a = groupAcc || normalAcc
+        return a ? aggValue(a, fn, name) : undefined
+      }
     })
   } catch {
     return null
@@ -172,6 +179,11 @@ export function buildTableModel(rows, columns, opts = {}) {
   const aggCols = columns.filter((c) => c.aggregate && c.field)
   const exprCols = columns.filter((c) => c.expression)
   const groupTotalCols = columns.filter((c) => c.groupTotal && (c.aggregate || c.expression) && !c.group)
+  // Итог ближайшей группы нужен и для groupTotal, и для выражений с groupSum()/groupAvg()… (ADR-223)
+  const GROUP_AGG_RE = /\bgroup(?:Sum|Avg|Min|Max|Count|CountDistinct)\s*\(/
+  const needsGroupAcc =
+    groupTotalCols.length > 0 ||
+    columns.some((c) => typeof c.expression === 'string' && GROUP_AGG_RE.test(c.expression))
 
   const root = buildTree(rows, levels, nullLabel)
   const rootAcc = aggregateNode(root, fields)
@@ -216,9 +228,7 @@ export function buildTableModel(rows, columns, opts = {}) {
         values[i] = tpl.includes('{value}') && (!node || !node.key) ? '' : tpl.split('{value}').join(node?.values?.[0] ?? '')
       } else if (col.expression) {
         const exprAcc = col.groupTotal && rowScope ? totalAcc : acc
-        values[i] = exprAcc
-          ? evalExpression(col.expression, rowScope, exprAcc)
-          : evalExpression(col.expression, rowScope, rowAccumulator(col.expression, rowScope))
+        values[i] = evalExpression(col.expression, rowScope, exprAcc, totalAcc)
       } else if (rowScope) {
         if (col.groupTotal && col.aggregate && totalAcc) {
           values[i] = aggValue(totalAcc, col.aggregate, col.field)
@@ -261,7 +271,7 @@ export function buildTableModel(rows, columns, opts = {}) {
     if (lazy && lazy.rows?.length) {
       const open = isOpen(node.path)
       if (visible && open) {
-        const groupAcc = groupTotalCols.length ? aggregateNode(node, fields) : null
+        const groupAcc = needsGroupAcc ? aggregateNode(node, fields) : null
         for (const r of lazy.rows) flat.push(makeRow('detail', levels.length, node, null, r, groupAcc))
         const serverRow = node.details[0] || {}
         const row = makeRow('subtotal', node.level, node, null, serverRow)
@@ -276,7 +286,7 @@ export function buildTableModel(rows, columns, opts = {}) {
     if (isLeaf) {
       const open = isOpen(node.path)
       if (visible && open) {
-        const groupAcc = groupTotalCols.length ? aggregateNode(node, fields) : null
+        const groupAcc = needsGroupAcc ? aggregateNode(node, fields) : null
         for (const r of node.details) flat.push(makeRow('detail', levels.length, node, null, r, groupAcc))
       }
       // свёрнутый лист показывает только свой итог — независимо от subtotal:true
@@ -298,7 +308,7 @@ export function buildTableModel(rows, columns, opts = {}) {
   // Раньше обход шёл по root.children, а при пустом списке групповых полей там ничего нет —
   // и в книгу попадали только шапка и ИТОГО (ADR-95).
   if (!levels.length) {
-    const groupAcc = groupTotalCols.length ? rootAcc : null
+    const groupAcc = needsGroupAcc ? rootAcc : null
     for (const r of rows) flat.push(makeRow('detail', 0, null, null, r, groupAcc))
   } else {
     for (const child of root.children.values()) walk(child, true)

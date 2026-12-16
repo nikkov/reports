@@ -43,7 +43,31 @@ describe('evaluate', () => {
   it('analyzeExpression собирает поля и агрегаты без вычисления', () => {
     expect(analyzeExpression('sum(profit) / amount')).toEqual({
       fields: ['profit', 'amount'],
-      aggs: [{ fn: 'sum', field: 'profit' }]
+      aggs: [{ fn: 'sum', field: 'profit' }],
+      groupAggs: []
     })
+    expect(analyzeExpression('amount / groupSum(amount)')).toEqual({
+      fields: ['amount'],
+      aggs: [],
+      groupAggs: [{ fn: 'sum', field: 'amount' }]
+    })
+  })
+})
+
+describe('group-функции выражений (ADR-223)', () => {
+  const withGroups = (data) => ({
+    field: (n) => undefined,
+    agg: () => undefined,
+    groupAgg: (fn, name) => (fn === 'sum' || fn === 'avg' || fn === 'count' ? data[name] : undefined)
+  })
+
+  it('groupSum/groupAvg/groupCount вызывают groupAgg ближайшей группы', () => {
+    expect(evaluate('amount / groupSum(amount)', withGroups({ amount: 40 }))).toBeNull()
+    expect(evaluate('groupSum(amount) / 4', withGroups({ amount: 40 }))).toBe(10)
+    expect(evaluate('groupAvg(amount)', withGroups({ amount: 40 }))).toBe(40)
+  })
+
+  it('без groupAgg group-функция падает обратно на agg', () => {
+    expect(evaluate('groupSum(amount)', { field: () => 7, agg: () => 70 })).toBe(70)
   })
 })

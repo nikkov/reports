@@ -5,6 +5,16 @@
 // группы и общего итога (полная семантика областей — задача 2a).
 
 const FUNCS = new Set(['sum', 'avg', 'min', 'max', 'count'])
+// Функции итога ближайшей группы строки (ADR-223): groupSum(amount) — сумма по группе,
+// в которую входит строка, даже если колонка вычисляется в детальной строке.
+const GROUP_FUNCS = {
+  groupSum: 'sum',
+  groupAvg: 'avg',
+  groupMin: 'min',
+  groupMax: 'max',
+  groupCount: 'count',
+  groupCountDistinct: 'countDistinct'
+}
 
 function tokenize(input) {
   const tokens = []
@@ -27,7 +37,7 @@ function tokenize(input) {
       while (j < input.length && /[a-zA-Z0-9_]/.test(input[j])) j++
       const name = input.slice(i, j)
       i = j
-      if (FUNCS.has(name)) {
+      if (FUNCS.has(name) || Object.prototype.hasOwnProperty.call(GROUP_FUNCS, name)) {
         tokens.push({ type: 'func', value: name })
       } else {
         // идентификатор перед «(» — это попытка вызвать несуществующую функцию
@@ -58,6 +68,7 @@ function tokenize(input) {
 export function analyzeExpression(expression) {
   const fields = new Set()
   const aggs = []
+  const groupAggs = []
   evaluate(expression, {
     field: (name) => {
       fields.add(name)
@@ -67,9 +78,14 @@ export function analyzeExpression(expression) {
       aggs.push({ fn, field: name })
       fields.add(name)
       return 1
+    },
+    groupAgg: (fn, name) => {
+      groupAggs.push({ fn, field: name })
+      fields.add(name)
+      return 1
     }
   })
-  return { fields: [...fields], aggs }
+  return { fields: [...fields], aggs, groupAggs }
 }
 
 /**
@@ -103,7 +119,10 @@ export function evaluate(expression, scope) {
       if (!arg || arg.type !== 'ident') throw new Error(`аргумент ${t.value}() должен быть именем поля`)
       const close = next()
       if (!close || close.type !== ')') throw new Error('не закрыта скобка в функции')
-      const v = scope.agg(t.value, arg.value)
+      const isGroup = Object.prototype.hasOwnProperty.call(GROUP_FUNCS, t.value)
+      const fn = isGroup ? GROUP_FUNCS[t.value] : t.value
+      const handler = isGroup ? scope.groupAgg || scope.agg : scope.agg
+      const v = handler ? handler(fn, arg.value) : undefined
       return v === undefined || v === null ? null : Number(v)
     }
 

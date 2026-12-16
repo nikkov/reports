@@ -299,7 +299,15 @@ const brokenExpr = computed(() => {
   return map
 })
 
-const view = computed(() => (leafCols.value.some((c) => c.group) ? groupedView() : flatView()))
+const GROUP_AGG_RE = /\bgroup(?:Sum|Avg|Min|Max|Count|CountDistinct)\s*\(/
+// Плоская таблица тоже идёт через модель, если есть groupTotal/groupSum: им нужен
+// общий итог как «ближайшая группа» (ADR-221/223).
+const usesGroupModel = computed(() =>
+  leafCols.value.some(
+    (c) => c.group || c.groupTotal || (typeof c.expression === 'string' && GROUP_AGG_RE.test(c.expression))
+  )
+)
+const view = computed(() => (usesGroupModel.value ? groupedView() : flatView()))
 
 // Номер группы для каждой видимой колонки: скрытая колонка группировки не попадает в thead,
 // поэтому видимая «колонка 0» может быть «группой 1» (ADR-202)
