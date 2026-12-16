@@ -1,0 +1,48 @@
+{
+  "version": 2,
+  "id": "group-subtotal-cost",
+  "title": "Подытог категории в колонке стоимости",
+  "description": "Три уровня: регион → категория → товар. На детальных строках показана стоимость товара, а строка подытога категории выводит суммарную стоимость в той же колонке «Стоимость товара» (subtotal: true у категории + aggregate: sum у стоимости).",
+  "params": [],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "sql": "WITH v(region, category, product, cost, accessory) AS (VALUES ('Север','Мебель','Стол',100,'Ручка'),('Север','Мебель','Стул',50,'Ножка'),('Север','Свет','Лампа',30,'Провод'),('Юг','Мебель','Шкаф',200,'Крепёж')) SELECT region, category, product, cost, accessory FROM v ORDER BY region, category, product"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Три уровня группировки: регион → категория → товар. В детальных строках товара в колонке «Стоимость товара» — стоимость этого товара; строка «Итого …» под категорией — сумма стоимостей товаров категории в той же колонке. Для этого у колонки «Категория» стоит subtotal: true, а у «Стоимости товара» — aggregate: sum; groupTotalLevel здесь не нужен (он показывает итог в колонке на каждой детальной строке).",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Продажи с подытогом категории",
+      "dataKey": "sales",
+      "span": 12,
+      "subtotalLabel": "Итого {value}",
+      "columns": [
+        { "field": "region", "title": "Регион", "group": true, "subtotal": true },
+        { "field": "category", "title": "Категория", "group": true, "subtotal": true },
+        { "field": "product", "title": "Товар", "group": true },
+        { "field": "cost", "title": "Стоимость товара", "type": "float", "aggregate": "sum", "format": "number", "decimals": 0 },
+        { "field": "accessory", "title": "Аксессуар" }
+      ]
+    }
+  ]
+}

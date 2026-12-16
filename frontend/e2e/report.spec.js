@@ -3586,6 +3586,20 @@ test('REST с подстановкой из набора: категории и�
   await expect(page.locator('.rt-table tbody tr.detail').first()).toBeVisible()
 })
 
+// ADR-226: подытог категории строкой в колонке стоимости (subtotal + aggregate, без groupTotalLevel).
+test('подытог категории выводит сумму в колонке стоимости, детальные строки — стоимость товара', async ({ page }) => {
+  await page.goto('/report.html?report=group-subtotal-cost')
+  await expect(page.locator('.rt-table tbody tr.detail')).toHaveCount(4)
+  const first = page.locator('.rt-table tbody tr.detail').first()
+  await expect(first).toContainText('Стол')
+  await expect(first).toContainText('100')
+  await expect(first).not.toContainText('150')
+  const subtotal = page.locator('.rt-table tbody tr.subtotal').filter({ hasText: 'Итого Мебель' }).first()
+  await expect(subtotal).toContainText('150')
+  const north = page.locator('.rt-table tbody tr.subtotal').filter({ hasText: 'Итого Север' }).first()
+  await expect(north).toContainText('180')
+})
+
 // ADR-224: итог вышестоящей группы по имени групповой колонки (groupTotalLevel / groupSum(..., level)).
 test('groupTotalLevel и groupSum с уровнем: итог категории на строках товаров', async ({ page }) => {
   await page.goto('/report.html?report=group-level-total')
