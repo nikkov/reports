@@ -1139,6 +1139,24 @@ function checkGaugeZones(block, base, errors) {
       const firstNew = columnsByDataKey[block.dataKey].length
       block.columns.forEach((col, ci) => walkColumn(col, `${base}.columns.${ci}`))
 
+      // Уникальные key колонок (ADR-230): по ним expression ссылается на другие колонки,
+      // включая расчётные; key не должен совпадать с полем другой колонки.
+      const keyNames = new Map()
+      const fieldNames = new Map()
+      block.columns.forEach((col, ci) => {
+        if (!col || typeof col !== 'object') return
+        if (typeof col.field === 'string' && col.field && !fieldNames.has(col.field)) fieldNames.set(col.field, ci)
+        if (typeof col.key !== 'string' || !col.key) return
+        if (keyNames.has(col.key)) {
+          errors.push({ path: `${base}.columns.${ci}.key`, message: `key «${col.key}» уже занят` })
+        } else {
+          keyNames.set(col.key, ci)
+          if (fieldNames.has(col.key) && fieldNames.get(col.key) !== ci) {
+            errors.push({ path: `${base}.columns.${ci}.key`, message: `key «${col.key}» совпадает с полем другой колонки` })
+          }
+        }
+      })
+
       // Имена полей групповых колонок — идентификаторы уровней для groupTotalLevel и
       // второго аргумента groupSum() (ADR-224). Дубли неоднозначны.
       const groupFields = new Set()
@@ -1157,6 +1175,9 @@ function checkGaugeZones(block, base, errors) {
       const knownFields = new Set(
         columnsByDataKey[block.dataKey].slice(firstNew).map(({ col }) => col.field).filter(Boolean)
       )
+      for (const { col } of columnsByDataKey[block.dataKey].slice(firstNew)) {
+        if (typeof col.key === 'string' && col.key) knownFields.add(col.key)
+      }
       for (const { col, path } of columnsByDataKey[block.dataKey].slice(firstNew)) {
         if (typeof col.expression !== 'string' || !col.expression) continue
         try {
@@ -1179,6 +1200,19 @@ function checkGaugeZones(block, base, errors) {
           }
         } catch (e) {
           errors.push({ path, message: `ошибка выражения: ${e.message}` })
+        }
+        if (col.aggregateFallback !== undefined) {
+          if (typeof col.aggregateFallback !== 'string' || !col.aggregateFallback.trim()) {
+            errors.push({ path: `${path}.aggregateFallback`, message: 'aggregateFallback не может быть пустым' })
+          } else if (!col.aggregate) {
+            errors.push({ path: `${path}.aggregateFallback`, message: 'aggregateFallback требует aggregate' })
+          } else {
+            try {
+              analyzeExpression(col.aggregateFallback)
+            } catch (e) {
+              errors.push({ path: `${path}.aggregateFallback`, message: `ошибка выражения: ${e.message}` })
+            }
+          }
         }
       }
 
@@ -1216,6 +1250,9 @@ function checkGaugeZones(block, base, errors) {
         }
         if (col.hideInSubtotal && !col.group) {
           errors.push({ path: cpath, message: 'hideInSubtotal допустим только у групповой колонки' })
+        }
+        if (col.aggregateFallback !== undefined && (typeof col.expression !== 'string' || !col.expression)) {
+          errors.push({ path: `${cpath}.aggregateFallback`, message: 'aggregateFallback требует expression и aggregate' })
         }
         if (col.groupTotal) {
           if (col.group) {

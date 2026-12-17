@@ -29,25 +29,28 @@ export function groupLevelsOf(columns) {
 
 const LEVEL_SEP = '\u0002'
 
-function groupRawValue(col, row) {
-  // Групповая колонка может быть вычисляемой (ADR-227): ключ группы — значение expression.
-  if (typeof col.expression === 'string' && col.expression) return evaluateRowExpression(col.expression, row)
-  return row[col.field]
-}
-
-function levelValues(level, row, nullLabel) {
-  return level.columns.map(({ col }) => {
-    const raw = groupRawValue(col, row)
+function levelValues(level, row, nullLabel, rowIndex, groupValues) {
+  return level.columns.map(({ col, index }) => {
+    // Групповая колонка может быть вычисляемой (ADR-227); значения expression-групп
+    // предвычислены с областью групп (ADR-229), чтобы groupSum/групповые функции работали.
+    let raw
+    if (typeof col.expression === 'string' && col.expression) {
+      const precomputed = groupValues?.get(index)
+      raw = precomputed ? precomputed[rowIndex] : evaluateRowExpression(col.expression, row)
+    } else {
+      raw = row[col.field]
+    }
     return isNullKey(raw) ? nullLabel : String(raw)
   })
 }
 
-function buildTree(rows, levels, nullLabel) {
+function buildTree(rows, levels, nullLabel, groupValues = new Map()) {
   const root = { level: -1, path: [], displayPath: [], children: new Map(), details: [] }
-  for (const row of rows) {
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex]
     let node = root
     for (let d = 0; d < levels.length; d++) {
-      const values = levelValues(levels[d], row, nullLabel)
+      const values = levelValues(levels[d], row, nullLabel, rowIndex, groupValues)
       const key = values.join(LEVEL_SEP)
       let child = node.children.get(key)
       if (!child) {
@@ -71,13 +74,18 @@ function buildTree(rows, levels, nullLabel) {
 }
 
 // Поля, по которым нужны агрегаты: колонки с aggregate и всё, что стоит внутри sum()/avg()/... в выражениях.
-function aggregateFields(columns) {
+function aggregateFields(columns, resolveRef) {
   const fields = new Set()
   for (const col of columns) {
     if (col.field && col.aggregate) fields.add(col.field)
     if (col.expression) {
       for (const m of col.expression.matchAll(/(?:groupSum|groupAvg|groupMin|groupMax|groupCount|groupCountDistinct|sum|avg|min|max|count|countDistinct)\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)/g)) {
-        fields.add(m[1])
+        const ref = resolveRef ? resolveRef(m[1]) : null
+        if (ref) {
+          if (ref.col.field) fields.add(ref.col.field)
+        } else {
+          fields.add(m[1])
+        }
       }
     }
   }
@@ -130,17 +138,17 @@ function aggValue(acc, fn, field) {
   }
 }
 
-function evalExpression(expression, rowScope, acc, groupAcc, resolveGroup) {
+function evalExpression(expression, rowScope, acc, groupAcc, resolveGroup, resolveValue) {
   // Обычные агрегаты берут acc области (в детальной строке — саму строку), groupSum()
   // без уровня — ближайшую группу строки (ADR-223), с уровнем — итог указанной группы (ADR-224).
   const normalAcc = acc || (rowScope ? rowAccumulator(expression, rowScope) : null)
   try {
     return evaluate(expression, {
-      field: (name) => (rowScope ? rowScope[name] : undefined),
+      field: (name) => (resolveValue ? resolveValue(name, rowScope) : rowScope ? rowScope[name] : undefined),
       agg: (fn, name) => (normalAcc ? aggValue(normalAcc, fn, name) : undefined),
       groupAgg: (fn, name, level) => {
         if (level) {
-          const a = resolveGroup ? resolveGroup(level) : null
+          const a = resolveGroup ? resolveGroup(level, name) : null
           return a ? aggValue(a, fn, name) : undefined
         }
         const a = groupAcc || normalAcc
@@ -186,61 +194,15 @@ export function buildTableModel(rows, columns, opts = {}) {
   const subtotalLevels = new Set(
     levels.map((level, i) => (level.subtotal ? i : -1)).filter((i) => i >= 0)
   )
-  const fields = aggregateFields(columns)
-  const aggCols = columns.filter((c) => c.aggregate && c.field)
-  const exprCols = columns.filter((c) => c.expression)
-  const groupLevelByField = new Map()
-  const groupColumnInfo = new Map()
-  levels.forEach((level, li) => {
-    level.columns.forEach(({ col, index }, pos) => {
-      if (col.field && !groupLevelByField.has(col.field)) groupLevelByField.set(col.field, li)
-      groupColumnInfo.set(index, { level: li, pos })
-    })
+  const columnKeyIndex = new Map()
+  const fieldColumnIndex = new Map()
+  columns.forEach((col, index) => {
+    if (!col) return
+    if (typeof col.key === 'string' && col.key && !columnKeyIndex.has(col.key)) columnKeyIndex.set(col.key, { col, index })
+    if (typeof col.field === 'string' && col.field && !fieldColumnIndex.has(col.field)) fieldColumnIndex.set(col.field, { col, index })
   })
-  const hasGroupTotalMode = (col) =>
-    !col.group &&
-    (col.groupTotal === true || (typeof col.groupTotalLevel === 'string' && col.groupTotalLevel.trim() !== '')) &&
-    (col.aggregate || col.expression)
-  const groupTotalCols = columns.filter(hasGroupTotalMode)
-  // Вычисляемые колонки с aggregate: подытоги/общий итог агрегируют значения выражения,
-  // посчитанные по детальным строкам группы (ADR-225).
-  const exprAggCols = columns
-    .map((col, index) => ({ col, index }))
-    .filter(({ col }) => col && col.expression && col.aggregate && !col.group)
-  // Итог ближайшей группы нужен и для groupTotal, и для выражений с groupSum()/groupAvg()… (ADR-223)
-  const GROUP_AGG_RE = /\bgroup(?:Sum|Avg|Min|Max|Count|CountDistinct)\s*\(/
-  const needsGroupAcc =
-    groupTotalCols.length > 0 ||
-    exprAggCols.length > 0 ||
-    columns.some((c) => typeof c.expression === 'string' && GROUP_AGG_RE.test(c.expression))
-
-  const root = buildTree(rows, levels, nullLabel)
-  // Аккумуляторы узлов считаем один раз: итог вышестоящей группы (ADR-224) берётся
-  // подъёмом по parent, а не пересчётом всего поддерева на каждую строку.
-  const accCache = new Map()
-  const accOf = (node) => {
-    if (!node) return null
-    if (accCache.has(node)) return accCache.get(node)
-    const a = aggregateNode(node, fields)
-    accCache.set(node, a)
-    return a
-  }
-  const rootAcc = accOf(root)
-
-  const targetNodeFor = (node, levelField) => {
-    if (typeof levelField !== 'string' || !levelField) return null
-    const k = groupLevelByField.get(levelField)
-    if (k === undefined) return null
-    // у общего итога нет узла группы; у подытога уровня L нет групп глубже L
-    if (!node || typeof node.level !== 'number' || node.level < 0 || k > node.level) return null
-    let n = node
-    while (n && n.level > k) n = n.parent
-    return n && n.level === k ? n : null
-  }
-  const targetAcc = (node, levelField) => {
-    const n = targetNodeFor(node, levelField)
-    return n ? accOf(n) : null
-  }
+  const resolveColumnRef = (name) => columnKeyIndex.get(name) || fieldColumnIndex.get(name)
+  const fields = aggregateFields(columns, resolveColumnRef)
 
   // Аккумулятор значений выражения для подытогов: те же правила sum/avg/min/max/count,
   // что и у полей, но по значению expression в каждой детальной строке группы.
@@ -276,17 +238,231 @@ export function buildTableModel(rows, columns, opts = {}) {
     }
   }
 
+  const aggCols = columns.filter((c) => c.aggregate && c.field)
+  const exprCols = columns.filter((c) => c.expression)
+  const groupLevelByField = new Map()
+  const groupColumnInfo = new Map()
+  levels.forEach((level, li) => {
+    level.columns.forEach(({ col, index }, pos) => {
+      if (col.field && !groupLevelByField.has(col.field)) groupLevelByField.set(col.field, li)
+      groupColumnInfo.set(index, { level: li, pos, index })
+    })
+  })
+  const hasGroupTotalMode = (col) =>
+    !col.group &&
+    (col.groupTotal === true || (typeof col.groupTotalLevel === 'string' && col.groupTotalLevel.trim() !== '')) &&
+    (col.aggregate || col.expression)
+  const groupTotalCols = columns.filter(hasGroupTotalMode)
+  // Вычисляемые колонки с aggregate: подытоги/общий итог агрегируют значения выражения,
+  // посчитанные по детальным строкам группы (ADR-225).
+  const exprAggCols = columns
+    .map((col, index) => ({ col, index }))
+    .filter(({ col }) => col && col.expression && col.aggregate && !col.group)
+  // Итог ближайшей группы нужен и для groupTotal, и для выражений с groupSum()/groupAvg()… (ADR-223)
+  const GROUP_AGG_RE = /\bgroup(?:Sum|Avg|Min|Max|Count|CountDistinct)\s*\(/
+  const needsGroupAcc =
+    groupTotalCols.length > 0 ||
+    exprAggCols.length > 0 ||
+    columns.some((c) => typeof c.expression === 'string' && GROUP_AGG_RE.test(c.expression))
+
+  const groupFieldInfo = new Map()
+  levels.forEach((level, li) => {
+    level.columns.forEach(({ col, index }, pos) => {
+      if (col.field && !groupFieldInfo.has(col.field)) groupFieldInfo.set(col.field, { level: li, pos, index, col, field: col.field })
+    })
+  })
+
+  // Предвычисление expression-колонок группировки (ADR-229): их ключи могут зависеть
+  // от итогов вышестоящих групп (groupSum(..., level)); считаем по уровням сверху вниз.
+  const rowCount = rows.length
+  const rowIndexById = new Map(rows.map((r, i) => [r, i]))
+  const groupValues = new Map()
+  const pathKeyForRow = (rowIndex, lastLevel) => {
+    const parts = []
+    for (let l = 0; l <= lastLevel; l++) {
+      const vals = []
+      for (const { col, index } of levels[l].columns) {
+        let raw
+        if (typeof col.expression === 'string' && col.expression) {
+          const arr = groupValues.get(index)
+          if (!arr) continue
+          raw = arr[rowIndex]
+        } else {
+          raw = rows[rowIndex][col.field]
+        }
+        vals.push(isNullKey(raw) ? nullLabel : String(raw))
+      }
+      parts.push(vals.join(LEVEL_SEP))
+    }
+    return parts.join(SEP)
+  }
+  const levelFieldAccCache = new Map()
+  const levelFieldAccMap = (targetLevel) => {
+    if (levelFieldAccCache.has(targetLevel)) return levelFieldAccCache.get(targetLevel)
+    const map = new Map()
+    for (let i = 0; i < rowCount; i++) {
+      const key = pathKeyForRow(i, targetLevel)
+      let acc = map.get(key)
+      if (!acc) {
+        acc = {}
+        for (const f of fields) acc[f] = emptyAcc()
+        map.set(key, acc)
+      }
+      for (const f of fields) addAccValue(acc[f], rows[i][f])
+    }
+    for (const acc of map.values()) for (const f of fields) acc[f].distinct = acc[f].seen.size
+    levelFieldAccCache.set(targetLevel, map)
+    return map
+  }
+  const groupColumnAccCache = new Map()
+  const groupColumnAccMap = (targetLevel, info) => {
+    const ck = `${targetLevel}:${info.index}`
+    if (groupColumnAccCache.has(ck)) return groupColumnAccCache.get(ck)
+    const map = new Map()
+    const seen = new Map()
+    for (let i = 0; i < rowCount; i++) {
+      const tkey = pathKeyForRow(i, targetLevel)
+      const nkey = pathKeyForRow(i, info.level)
+      let set = seen.get(tkey)
+      if (!set) {
+        set = new Set()
+        seen.set(tkey, set)
+      }
+      if (set.has(nkey)) continue
+      set.add(nkey)
+      let acc = map.get(tkey)
+      if (!acc) {
+        acc = emptyAcc()
+        map.set(tkey, acc)
+      }
+      const raw = info.col.expression ? groupValues.get(info.index)?.[i] : rows[i][info.field]
+      addAccValue(acc, raw)
+    }
+    for (const acc of map.values()) acc.distinct = acc.seen.size
+    groupColumnAccCache.set(ck, map)
+    return map
+  }
+  const exprGroupAccCache = new Map()
+  const exprGroupAccMap = (targetLevel, info) => {
+    const ck = `${targetLevel}:${info.index}`
+    if (exprGroupAccCache.has(ck)) return exprGroupAccCache.get(ck)
+    const map = new Map()
+    const seen = new Map()
+    const arr = groupValues.get(info.index)
+    for (let i = 0; i < rowCount; i++) {
+      const tkey = pathKeyForRow(i, targetLevel)
+      const nkey = pathKeyForRow(i, info.level)
+      let set = seen.get(tkey)
+      if (!set) {
+        set = new Set()
+        seen.set(tkey, set)
+      }
+      if (set.has(nkey)) continue
+      set.add(nkey)
+      let acc = map.get(tkey)
+      if (!acc) {
+        acc = emptyAcc()
+        map.set(tkey, acc)
+      }
+      addAccValue(acc, arr?.[i])
+    }
+    for (const acc of map.values()) acc.distinct = acc.seen.size
+    exprGroupAccCache.set(ck, map)
+    return map
+  }
+  levels.forEach((level, d) => {
+    for (const { col, index } of level.columns) {
+      if (typeof col.expression !== 'string' || !col.expression) continue
+      const arr = new Array(rowCount)
+      for (let i = 0; i < rowCount; i++) {
+        const resolveGroupForRow = (levelField, name) => {
+          const k = groupLevelByField.get(levelField)
+          if (k === undefined || k >= d) return null
+          const ref = resolveColumnRef(name)
+          let fieldName = ref?.col?.field || name
+          if (ref?.col?.expression) {
+            const info = groupColumnInfo.get(ref.index)
+            if (info && info.level < d && info.level >= k && groupValues.has(ref.index)) {
+              const acc = exprGroupAccMap(k, info).get(pathKeyForRow(i, k))
+              return acc ? { [name]: acc } : null
+            }
+            return null
+          }
+          const ginfo = groupFieldInfo.get(fieldName)
+          if (ginfo && ginfo.level >= k) {
+            // Поле групповой колонки может стоять на уровне ниже текущего expression-уровня
+            // (колонка перенесена выше): его значения берутся из строк, а не из tree-узлов;
+            // expression-колонки без предвычисленного значения в ключе узла пропускаются.
+            if (ginfo.col.expression && !groupValues.has(ginfo.index)) return null
+            const map = groupColumnAccMap(k, ginfo)
+            const acc = map.get(pathKeyForRow(i, k))
+            return acc ? { [name]: acc } : null
+          }
+          const map = levelFieldAccMap(k)
+          const acc = map.get(pathKeyForRow(i, k)) || null
+          if (!acc) return null
+          if (fieldName !== name) return acc[fieldName] ? { [name]: acc[fieldName] } : null
+          return acc
+        }
+        const resolvePreValue = (name) => {
+          const ref = resolveColumnRef(name)
+          if (!ref) return rows[i]?.[name]
+          if (!ref.col.expression) return rows[i]?.[ref.col.field]
+          const arr = groupValues.get(ref.index)
+          return arr ? arr[i] : undefined
+        }
+        arr[i] = evalExpression(col.expression, rows[i], null, null, resolveGroupForRow, resolvePreValue)
+      }
+      groupValues.set(index, arr)
+    }
+  })
+
+  const root = buildTree(rows, levels, nullLabel, groupValues)
+  // Аккумуляторы узлов считаем один раз: итог вышестоящей группы (ADR-224) берётся
+  // подъёмом по parent, а не пересчётом всего поддерева на каждую строку.
+  const accCache = new Map()
+  const accOf = (node) => {
+    if (!node) return null
+    if (accCache.has(node)) return accCache.get(node)
+    const a = aggregateNode(node, fields)
+    accCache.set(node, a)
+    return a
+  }
+  const rootAcc = accOf(root)
+  const leafNodeByRow = new Map()
+  const mapLeafNodes = (n) => {
+    for (const r of n.details || []) leafNodeByRow.set(r, n)
+    for (const ch of n.children.values()) mapLeafNodes(ch)
+  }
+  mapLeafNodes(root)
+
+  const targetNodeFor = (node, levelField) => {
+    if (typeof levelField !== 'string' || !levelField) return null
+    const k = groupLevelByField.get(levelField)
+    if (k === undefined) return null
+    // у общего итога нет узла группы; у подытога уровня L нет групп глубже L
+    if (!node || typeof node.level !== 'number' || node.level < 0 || k > node.level) return null
+    let n = node
+    while (n && n.level > k) n = n.parent
+    return n && n.level === k ? n : null
+  }
+  const targetAcc = (node, levelField) => {
+    const n = targetNodeFor(node, levelField)
+    return n ? accOf(n) : null
+  }
+
   const evalDetailExpr = (col, rowScope, node, groupAcc) => {
     const explicitLevel =
       typeof col.groupTotalLevel === 'string' && col.groupTotalLevel.trim() !== '' ? col.groupTotalLevel : null
     const nearest = groupAcc ?? (node ? accOf(node) : null)
-    const resolveGroup = (levelField) => targetAcc(node, levelField)
+    const resolveGroup = (levelField, name) => resolveGroupForNode(node, levelField, name)
+    const resolveValue = (name, row) => resolveRowReference(name, row, node)
     if (explicitLevel) {
       const target = targetAcc(node, explicitLevel)
-      return target ? evalExpression(col.expression, rowScope, target, target, resolveGroup) : null
+      return target ? evalExpression(col.expression, rowScope, target, target, resolveGroup, resolveValue) : null
     }
     const exprAcc = col.groupTotal ? nearest : null
-    return evalExpression(col.expression, rowScope, exprAcc, nearest, resolveGroup)
+    return evalExpression(col.expression, rowScope, exprAcc, nearest, resolveGroup, resolveValue)
   }
 
   const exprAccCache = new Map()
@@ -312,7 +488,7 @@ export function buildTableModel(rows, columns, opts = {}) {
 
   // Итог по групповой колонке на строке предка: значение ключа группы считается один раз
   // на узел своего уровня (ADR-227), а не на каждую детальную строку внутри группы.
-  const groupLevelAgg = (source, colLevel, pos, fn) => {
+  const groupLevelAccRaw = (source, colLevel, pos) => {
     const acc = emptyAcc()
     const walk = (n) => {
       for (const child of n.children.values()) {
@@ -324,8 +500,153 @@ export function buildTableModel(rows, columns, opts = {}) {
       }
     }
     walk(source)
-    return aggAccValue(acc, fn)
+    acc.distinct = acc.seen.size
+    return acc
   }
+  const groupLevelAgg = (source, colLevel, pos, fn) => aggAccValue(groupLevelAccRaw(source, colLevel, pos), fn)
+
+  // Агрегат по полю групповой колонки в выражении (ADR-229): если name — поле групповой
+  // колонки, groupSum(comp_value, group_id) суммирует значения групп этой колонки по одному
+  // разу на узел (как и итог группы), а не дублирует строки.
+  const forEachRowInSubtree = (source, cb) => {
+    for (const r of source.details || []) cb(r)
+    for (const child of source.children.values()) forEachRowInSubtree(child, cb)
+  }
+
+  const resolveRowReference = (name, row, leafNode) => {
+    const ref = resolveColumnRef(name)
+    if (!ref) return row?.[name]
+    const rc = ref.col
+    if (!rc.expression) return row?.[rc.field]
+    if (groupValues.has(ref.index)) {
+      const arr = groupValues.get(ref.index)
+      const idx = rowIndexById.get(row)
+      return arr && idx !== undefined ? arr[idx] : undefined
+    }
+    return evalExprColumnRow(ref.index, row, leafNode)
+  }
+
+  const evaluateExpressionValue = (col, row, leafNode, nearest) => {
+    const explicitLevel =
+      typeof col.groupTotalLevel === 'string' && col.groupTotalLevel.trim() !== '' ? col.groupTotalLevel : null
+    const resolveGroup = (levelField, name) => resolveGroupForNode(leafNode, levelField, name)
+    const resolveValue = (name, rowScope) => resolveRowReference(name, rowScope, leafNode)
+    if (explicitLevel) {
+      const target = targetAcc(leafNode, explicitLevel)
+      return target ? evalExpression(col.expression, row, target, target, resolveGroup, resolveValue) : null
+    }
+    const exprAcc = col.groupTotal ? nearest : null
+    return evalExpression(col.expression, row, exprAcc, nearest, resolveGroup, resolveValue)
+  }
+
+  const rowExprCache = new Map()
+  const rowExprVisiting = new Map()
+  const evalExprColumnRow = (colIndex, row, leafNode) => {
+    const col = columns[colIndex]
+    if (!col || !col.expression) return row?.[col?.field]
+    if (groupValues.has(colIndex)) {
+      const arr = groupValues.get(colIndex)
+      const idx = rowIndexById.get(row)
+      if (idx !== undefined) return arr[idx]
+    }
+    const nearest = leafNode ? accOf(leafNode) : levels.length ? null : rootAcc
+    let byRow = rowExprCache.get(row)
+    if (!byRow) {
+      byRow = new Map()
+      rowExprCache.set(row, byRow)
+    }
+    if (byRow.has(colIndex)) return byRow.get(colIndex)
+    let visiting = rowExprVisiting.get(row)
+    if (!visiting) {
+      visiting = new Set()
+      rowExprVisiting.set(row, visiting)
+    }
+    if (visiting.has(colIndex)) return null
+    visiting.add(colIndex)
+    const value = evaluateExpressionValue(col, row, leafNode || null, nearest)
+    visiting.delete(colIndex)
+    byRow.set(colIndex, value)
+    return value
+  }
+
+  const resolveGroupForNode = (node, levelField, name) => {
+    const target = targetNodeFor(node, levelField)
+    if (!target) return null
+    const ref = resolveColumnRef(name)
+    if (ref) {
+      const rc = ref.col
+      if (rc.expression) {
+        const info = groupColumnInfo.get(ref.index)
+        if (info && info.level > target.level) {
+          const acc = groupLevelAccRaw(target, info.level, info.pos)
+          return { [name]: acc }
+        }
+        // expression-колонка не-групповая: агрегат по значениям выражения в строках группы
+        const acc = emptyAcc()
+        forEachRowInSubtree(target, (row) => {
+          const leaf = leafNodeByRow.get(row) || target
+          addAccValue(acc, evalExprColumnRow(ref.index, row, leaf))
+        })
+        acc.distinct = acc.seen.size
+        return { [name]: acc }
+      }
+      const fieldName = rc.field || name
+      const ginfo = groupFieldInfo.get(fieldName)
+      if (ginfo && ginfo.level > target.level) {
+        const acc = groupLevelAccRaw(target, ginfo.level, ginfo.pos)
+        return { [name]: acc }
+      }
+      const acc = accOf(target)
+      if (fieldName !== name) return { [name]: acc?.[fieldName] }
+      return acc
+    }
+    const ginfo = groupFieldInfo.get(name)
+    if (ginfo && ginfo.level > target.level) {
+      const acc = groupLevelAccRaw(target, ginfo.level, ginfo.pos)
+      return { [name]: acc }
+    }
+    return accOf(target)
+  }
+
+  const parseFallbackValue = (raw) => {
+    if (typeof raw === 'number') return raw
+    if (raw === null || raw === undefined || raw === '') return null
+    const n = Number(raw)
+    return Number.isFinite(n) ? n : null
+  }
+  // Значение поля групповой колонки для строки итога: на своём уровне — значение узла,
+  // выше уровня группы — значение узла-предка; в общем итоге/выше уровня — сумма уникальных
+  // значений групп этого уровня (как aggregate у групповой колонки).
+  const fallbackGroupField = (node, kind, fieldName) => {
+    const ginfo = groupFieldInfo.get(fieldName)
+    if (!ginfo || !ginfo.col?.group) return undefined
+    if (node && typeof node.level === 'number' && node.level >= 0) {
+      if (node.level === ginfo.level) return parseFallbackValue(node.values?.[ginfo.pos])
+      if (node.level > ginfo.level) {
+        let n = node
+        while (n && n.level > ginfo.level) n = n.parent
+        return n && n.level === ginfo.level ? parseFallbackValue(n.values?.[ginfo.pos]) : null
+      }
+    }
+    const source = kind === 'grandtotal' || !node || node.level < 0 ? root : node
+    return groupLevelAgg(source, ginfo.level, ginfo.pos, 'sum')
+  }
+  // aggregateFallback (ADR-231): значение в итоге группы, когда агрегат выражения пуст
+  // (все значения выражения в строках пустые). Выражение считается в области групповых
+  // полей строки итога, например prod_value или константа 1.
+  const fallbackAggregateValue = (col, node, kind) => {
+    const expr = typeof col.aggregateFallback === 'string' ? col.aggregateFallback.trim() : ''
+    if (!expr) return null
+    const resolveValue = (name) => {
+      const ref = resolveColumnRef(name)
+      const fieldName = ref && !ref.col.expression ? ref.col.field : ref ? undefined : name
+      if (ref?.col?.expression) return undefined
+      const groupValue = fallbackGroupField(node, kind, fieldName)
+      return groupValue !== undefined ? groupValue : undefined
+    }
+    return evalExpression(expr, {}, null, null, null, resolveValue)
+  }
+  const emptyAggregateValue = (val) => val === null || val === undefined || val === ''
 
   const flat = []
 
@@ -363,15 +684,18 @@ export function buildTableModel(rows, columns, opts = {}) {
     const totalAcc = acc || (rowScope ? groupAcc : null)
     const explicitLevelOf = (col) =>
       typeof col.groupTotalLevel === 'string' && col.groupTotalLevel.trim() !== '' ? col.groupTotalLevel : null
-    const resolveGroup = (levelField) => targetAcc(node, levelField)
+    const resolveGroup = (levelField, name) => resolveGroupForNode(node, levelField, name)
     columns.forEach((col, i) => {
       const explicitLevel = explicitLevelOf(col)
       if (col.group) {
         // детальная строка несёт своё значение (объединение покажет его на первой строке блока);
         // в строках итогов значения групп заполняет fillGroupCells
         if (rowScope) {
-          if (col.expression) values[i] = evaluateRowExpression(col.expression, rowScope)
-          else values[i] = col.field ? rowScope[col.field] : null
+          if (col.expression) {
+            const arr = groupValues.get(i)
+            const idx = rowIndexById.get(rowScope)
+            values[i] = arr && idx !== undefined ? arr[idx] : evaluateRowExpression(col.expression, rowScope)
+          } else values[i] = col.field ? rowScope[col.field] : null
         } else {
           const info = groupColumnInfo.get(i)
           const aggText = col.aggregateText ?? col.aggregate_text
@@ -384,13 +708,18 @@ export function buildTableModel(rows, columns, opts = {}) {
             const value = node && node.level >= 0 ? node.values?.[0] ?? '' : ''
             values[i] = tpl.includes('{value}') && !value ? '' : tpl.split('{value}').join(value)
           } else if (info && col.aggregate) {
+            let totalValue
             if (kind === 'grandtotal') {
-              values[i] = groupLevelAgg(root, info.level, info.pos, col.aggregate)
+              totalValue = groupLevelAgg(root, info.level, info.pos, col.aggregate)
             } else if (node && typeof node.level === 'number' && node.level >= 0 && node.level < info.level) {
-              values[i] = groupLevelAgg(node, info.level, info.pos, col.aggregate)
+              totalValue = groupLevelAgg(node, info.level, info.pos, col.aggregate)
             } else {
-              values[i] = ''
+              totalValue = ''
             }
+            if (emptyAggregateValue(totalValue) && typeof col.aggregateFallback === 'string' && col.aggregateFallback.trim()) {
+              totalValue = fallbackAggregateValue(col, node, kind)
+            }
+            values[i] = totalValue
           } else {
             values[i] = ''
           }
@@ -407,16 +736,22 @@ export function buildTableModel(rows, columns, opts = {}) {
           // Подытог/общий итог вычисляемой колонки: агрегируем значения выражения по
           // детальным строкам группы, как это делают колонки со значениями (ADR-225).
           const source = explicitLevel ? targetNodeFor(exprNode, explicitLevel) : exprNode
-          values[i] = source ? aggAccValue(exprAccOf(source, col, i), col.aggregate) : null
+          let totalValue = source ? aggAccValue(exprAccOf(source, col, i), col.aggregate) : null
+          if (emptyAggregateValue(totalValue) && typeof col.aggregateFallback === 'string' && col.aggregateFallback.trim()) {
+            totalValue = fallbackAggregateValue(col, node, kind)
+          }
+          values[i] = totalValue
         } else if (explicitLevel) {
           const target = targetAcc(node, explicitLevel)
           // нет группы выбранного уровня у этой строки — ячейка пустая
+          const resolveValue = rowScope ? (name, row) => resolveRowReference(name, row, node) : undefined
           values[i] = target
-            ? evalExpression(col.expression, rowScope, target, target, resolveGroup)
+            ? evalExpression(col.expression, rowScope, target, target, resolveGroup, resolveValue)
             : null
         } else {
           const exprAcc = col.groupTotal && rowScope ? totalAcc : acc
-          values[i] = evalExpression(col.expression, rowScope, exprAcc, totalAcc, resolveGroup)
+          const resolveValue = rowScope ? (name, row) => resolveRowReference(name, row, node) : undefined
+          values[i] = evalExpression(col.expression, rowScope, exprAcc, totalAcc, resolveGroup, resolveValue)
         }
       } else if (rowScope) {
         if (explicitLevel) {

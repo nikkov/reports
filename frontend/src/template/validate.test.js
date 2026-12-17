@@ -638,3 +638,39 @@ describe('hideInSubtotal и aggregateText у группы (ADR-228)', () => {
     expect(validateTemplate(s).errors.some((e) => e.message.includes('aggregateText не для колонки с subtotal'))).toBe(true)
   })
 })
+
+describe('key колонки (ADR-230)', () => {
+  it('key уникален и не совпадает с полем другой колонки; известен в expression', () => {
+    const t = base()
+    t.blocks[1].columns.push(
+      { title: 'Масса комп', key: 'comp_mass', expression: 'amount * 2' },
+      { title: 'Доля', expression: 'comp_mass / sum(amount)' }
+    )
+    expect(validateTemplate(t).errors.filter((e) => e.message.includes('key') || e.message.includes('«comp_mass»'))).toEqual([])
+    expect(validateTemplate(t).warnings.some((w) => w.message.includes('comp_mass'))).toBe(false)
+    const dup = base()
+    dup.blocks[1].columns.push(
+      { title: 'A', key: 'x' },
+      { title: 'B', key: 'x' }
+    )
+    expect(validateTemplate(dup).errors.some((e) => e.message.includes('уже занят'))).toBe(true)
+  })
+})
+
+
+describe('aggregateFallback (ADR-231)', () => {
+  it('требует expression и aggregate и проверяет синтаксис', () => {
+    const t = base()
+    t.blocks[1].columns.push({ title: 'A', expression: 'amount * 2', aggregate: 'sum', aggregateFallback: 'amount' })
+    expect(validateTemplate(t).errors.filter((e) => e.message.includes('aggregateFallback'))).toEqual([])
+    const bad = base()
+    bad.blocks[1].columns.push({ title: 'A', expression: 'amount * 2', aggregate: 'sum', aggregateFallback: 'amount +' })
+    expect(validateTemplate(bad).errors.some((e) => e.path.endsWith('.aggregateFallback'))).toBe(true)
+    const noAgg = base()
+    noAgg.blocks[1].columns.push({ title: 'A', expression: 'amount * 2', aggregateFallback: '1' })
+    expect(validateTemplate(noAgg).errors.some((e) => e.message.includes('aggregateFallback требует'))).toBe(true)
+    const noExpr = base()
+    noExpr.blocks[1].columns.push({ title: 'A', field: 'amount', aggregate: 'sum', aggregateFallback: '1' })
+    expect(validateTemplate(noExpr).errors.some((e) => e.message.includes('aggregateFallback требует'))).toBe(true)
+  })
+})

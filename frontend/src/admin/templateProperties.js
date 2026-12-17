@@ -58,7 +58,7 @@ export const PROPERTY_TITLES = {
 // нельзя осмысленно подставить (зависит от данных/другого объекта).
 export const SKIP = {
   root: ['version', 'id', 'title'],
-  column: ['field', 'title', 'expression', 'aggregateText', 'aggregate_text', 'children'],
+  column: ['field', 'title', 'key', 'expression', 'aggregateFallback', 'aggregateText', 'aggregate_text', 'children'],
   tableBlock: ['type', 'dataKey', 'columns', 'detailOrder', 'sort', 'aggregate', 'rules', 'drill'],
   textBlock: ['type', 'text'],
   chartBlock: [

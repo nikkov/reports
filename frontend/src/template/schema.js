@@ -699,6 +699,11 @@ export default {
           "type": "string",
           "minLength": 1
         },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "уникальный ключ колонки для ссылок из expression других колонок (ADR-230)"
+        },
         "group": {
           "type": "boolean"
         },
@@ -729,6 +734,11 @@ export default {
             "count",
             "countDistinct"
           ]
+        },
+        "aggregateFallback": {
+          "type": "string",
+          "minLength": 1,
+          "description": "выражение для итога группы, если агрегат пуст (нужны expression и aggregate; ADR-231)"
         },
         "groupTotal": {
           "type": "boolean",

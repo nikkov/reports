@@ -630,3 +630,162 @@ describe('buildTableModel: hideInSubtotal и aggregateText у групповой
     expect(details.map((r) => r.values[1])).toEqual(['А', 'Б', 'А'])
   })
 })
+
+// ADR-229: группа-expression с groupSum по вышестоящей группе; поле групповой колонки
+// в агрегате считается по значениям групп (без дублей строк).
+describe('buildTableModel: group-expression с groupSum и итог по ключам групп', () => {
+  it('процент компонента в массе продукта считается в групповой колонке и суммируется в подытог', () => {
+    const cols = [
+      { field: 'prod', title: 'Продукт', group: true, subtotal: true },
+      { field: 'comp', title: 'Компонент', group: true },
+      { field: 'val', title: 'Масса', group: true, aggregate: 'sum' },
+      { title: 'Доля', expression: 'val / groupSum(val, prod)', group: true, aggregate: 'sum' }
+    ]
+    const rows = [
+      { prod: 'P', comp: 'A', val: 10 },
+      { prod: 'P', comp: 'A', val: 10 },
+      { prod: 'P', comp: 'B', val: 15 },
+      { prod: 'Q', comp: 'A', val: 20 }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const detailsP = m.rows.filter((r) => r.kind === 'detail' && r.values[0] === 'P')
+    expect(detailsP.map((r) => r.values[3])).toEqual([0.4, 0.4, 0.6])
+    const subP = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'P')
+    expect(subP.values[2]).toBe(25)
+    expect(subP.values[3]).toBeCloseTo(1)
+    const subQ = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'Q')
+    expect(subQ.values[3]).toBeCloseTo(1)
+  })
+})
+
+// ADR-229: expression-колонка группы может стоять перед групповой колонкой-полем,
+// которую агрегирует (порядок колонок задаёт уровни, расчёт не должен ломаться).
+describe('buildTableModel: групповая expression-колонка перед групповой колонкой-полем', () => {
+  it('считает долю и подытог независимо от того, что колонка массы стоит ниже', () => {
+    const cols = [
+      { field: 'prod', title: 'Продукт', group: true, subtotal: true },
+      { field: 'comp', title: 'Компонент', group: true },
+      { title: 'Доля', expression: 'val / groupSum(val, prod)', group: true, aggregate: 'sum' },
+      { field: 'val', title: 'Масса', group: true, aggregate: 'sum' }
+    ]
+    const rows = [
+      { prod: 'P', comp: 'A', val: 10 },
+      { prod: 'P', comp: 'A', val: 10 },
+      { prod: 'P', comp: 'B', val: 15 },
+      { prod: 'Q', comp: 'A', val: 20 }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    expect(m.groupLevels).toEqual([['prod'], ['comp'], [undefined], ['val']])
+    const detailsP = m.rows.filter((r) => r.kind === 'detail' && r.values[0] === 'P')
+    expect(detailsP.map((r) => r.values[2])).toEqual([0.4, 0.4, 0.6])
+    const subP = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'P')
+    expect(subP.values[2]).toBeCloseTo(1)
+    expect(subP.values[3]).toBe(25)
+  })
+})
+
+// ADR-230: ссылки по key на расчётные колонки и итоги по расчётным колонкам.
+describe('buildTableModel: key расчётной колонки в expression и groupSum', () => {
+  it('доля считается от групповой расчётной колонки и её итога', () => {
+    const cols = [
+      { field: 'prod', title: 'Продукт', group: true, subtotal: true },
+      { field: 'comp', title: 'Компонент', group: true },
+      { field: 'val', title: 'Масса', group: true, aggregate: 'sum' },
+      { title: 'Масса комп', key: 'comp_mass', expression: 'val / groupSum(val, prod)', group: true, aggregate: 'sum' },
+      { title: 'Доля комп', expression: 'comp_mass / groupSum(comp_mass, prod)', group: true, aggregate: 'sum' }
+    ]
+    const rows = [
+      { prod: 'P', comp: 'A', val: 10 },
+      { prod: 'P', comp: 'A', val: 10 },
+      { prod: 'P', comp: 'B', val: 15 },
+      { prod: 'Q', comp: 'A', val: 20 }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const detailsP = m.rows.filter((r) => r.kind === 'detail' && r.values[0] === 'P')
+    expect(detailsP.map((r) => r.values[4])).toEqual([0.4, 0.4, 0.6])
+    const subP = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'P')
+    expect(subP.values[4]).toBeCloseTo(1)
+    const subQ = m.rows.find((r) => r.kind === 'subtotal' && r.groupPath[0] === 'Q')
+    expect(subQ.values[4]).toBeCloseTo(1)
+  })
+})
+
+describe('buildTableModel: итог по компоненту одной цифрой на компонент', () => {
+  it('Масса комп и Доля комп суммируют строки компонента', () => {
+    const cols = [
+      { field: 'prod', title: 'Продукт', group: true, subtotal: true },
+      { field: 'comp_name', title: 'Компонент', group: true },
+      {
+        title: 'Масса комп, т',
+        key: 'comp_mass',
+        group: true,
+        aggregate: 'sum',
+        expression: 'prod_value * groupSum(comp_value, comp_name) / groupSum(comp_value, prod)'
+      },
+      { title: 'Доля комп, %', group: true, aggregate: 'sum', expression: 'comp_mass / groupSum(comp_mass, prod)' },
+      { field: 'comp_value', title: 'Масса по линиям, т', group: true, aggregate: 'sum' }
+    ]
+    const rows = [
+      { prod: 'P1', group_id: 'P1', prod_value: 100, comp_name: 'A', comp_value: 10 },
+      { prod: 'P1', group_id: 'P1', prod_value: 100, comp_name: 'A', comp_value: 30 },
+      { prod: 'P1', group_id: 'P1', prod_value: 100, comp_name: 'B', comp_value: 60 }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const detA = m.rows.filter((r) => r.kind === 'detail' && r.values[1] === 'A')
+    expect(detA.length).toBeGreaterThan(1)
+    for (const r of detA) {
+      expect(r.values[2]).toBeCloseTo(40)
+      expect(r.values[3]).toBeCloseTo(0.4)
+    }
+    const sub = m.rows.find((r) => r.kind === 'subtotal')
+    expect(sub.values[2]).toBeCloseTo(100)
+    expect(sub.values[3]).toBeCloseTo(1)
+  })
+})
+
+
+describe('buildTableModel: aggregateFallback при отсутствии значений (ADR-231)', () => {
+  const cols = [
+    { field: 'prod', title: 'Продукт', group: true, subtotal: true },
+    { field: 'prod_value', title: 'Масса продукта, т', group: true, groupTogether: true },
+    { field: 'comp_name', title: 'Компонент', group: true },
+    {
+      title: 'Масса комп, т',
+      key: 'comp_mass',
+      group: true,
+      aggregate: 'sum',
+      aggregateFallback: 'prod_value',
+      expression: 'prod_value * groupSum(comp_value, comp_name) / groupSum(comp_value, prod)'
+    },
+    { title: 'Доля комп, %', group: true, aggregate: 'sum', aggregateFallback: '1', expression: 'comp_mass / groupSum(comp_mass, prod)' },
+    { field: 'comp_value', title: 'Масса по линиям, т', group: true, aggregate: 'sum' }
+  ]
+  const rows = [
+    { prod: 'P1', prod_value: 100, comp_name: 'A', comp_value: 10 },
+    { prod: 'P1', prod_value: 100, comp_name: 'A', comp_value: 30 },
+    { prod: 'P1', prod_value: 100, comp_name: 'B', comp_value: null },
+    { prod: 'P2', prod_value: 200, comp_name: 'C', comp_value: null },
+    { prod: 'P2', prod_value: 200, comp_name: 'D', comp_value: null }
+  ]
+  it('строки без массы по линиям пустые, в итогах — масса продукта и 100%', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const b = m.rows.find((r) => r.kind === 'detail' && r.values[2] === 'B')
+    expect(b.values[3]).toBeNull()
+    expect(b.values[4]).toBeNull()
+    const p1 = m.rows.find((r) => r.kind === 'subtotal' && String(r.values[0]).startsWith('Итого P1'))
+    expect(p1.values[3]).toBeCloseTo(100)
+    expect(p1.values[4]).toBeCloseTo(1)
+    for (const r of m.rows.filter((x) => x.kind === 'detail' && (x.values[0] === 'P2'))) {
+      expect(r.values[3]).toBeNull()
+      expect(r.values[4]).toBeNull()
+    }
+    const p2 = m.rows.find((r) => r.kind === 'subtotal' && String(r.values[0]).startsWith('Итого P2'))
+    expect(p2.values[3]).toBeCloseTo(200)
+    expect(p2.values[4]).toBeCloseTo(1)
+  })
+  it('grand total тоже получает fallback', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: true })
+    const g = m.rows.find((r) => r.kind === 'grandtotal')
+    expect(g.values[4]).toBeCloseTo(1)
+  })
+})

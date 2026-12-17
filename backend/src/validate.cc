@@ -207,6 +207,15 @@ void checkTableBlock(ValidationResult &r,
             const bool onlyText = col.isMember("aggregateText") || col.isMember("aggregate_text");
             if (!hasField && !hasExpr && !onlyText) addError(r, cpath, "нужно указать field или expression");
             if (hasField && hasExpr) addError(r, cpath, "нельзя указывать одновременно field и expression");
+            if (col.isMember("aggregateFallback")) {
+                const Json::Value &fb = col["aggregateFallback"];
+                if (!fb.isString() || fb.asString().empty()) {
+                    addError(r, cpath + ".aggregateFallback", "aggregateFallback не может быть пустым");
+                } else if (!hasExpr || col["aggregate"].isNull()) {
+                    addError(r, cpath + ".aggregateFallback",
+                             "aggregateFallback требует expression и aggregate");
+                }
+            }
 
             const bool group = col["group"].asBool();
             if (group && seenLeaf) {
