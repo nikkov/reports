@@ -846,3 +846,32 @@ describe('buildTableModel: groupWith — колонка в уровне друг
     expect(sub.values[6]).toBeCloseTo(100)
   })
 })
+
+describe('buildTableModel: aggregateText с min/max поля (ADR-235)', () => {
+  it('подставляет min beg_time и max end_time; пустой end_time — максимум', () => {
+    const fmt = { style: 'date', pattern: 'DD.MM.YYYY HH:mm' }
+    const cols = [
+      { field: 'prod', title: 'Продукт', group: true, hideInSubtotal: true },
+      { field: 'group_id', title: 'ID', group: true, subtotal: true, hideInSubtotal: true },
+      {
+        field: 'comp',
+        title: 'Компонент',
+        group: true,
+        aggregateText: 'Итого ({min:beg_time} - {max:end_time})'
+      },
+      { field: 'beg_time', title: 'Время начала', type: 'date', format: fmt },
+      { field: 'end_time', title: 'Время окончания', type: 'date', format: fmt }
+    ]
+    const rows = [
+      { prod: 'П1', group_id: 1, comp: 'А', beg_time: '2026-12-16T10:49:00', end_time: '2026-12-16T11:30:00' },
+      { prod: 'П1', group_id: 1, comp: 'Б', beg_time: '2026-12-16T09:15:00', end_time: '2026-12-16T12:30:00' },
+      { prod: 'П2', group_id: 2, comp: 'В', beg_time: '2026-12-16T10:49:00', end_time: '2026-12-16T11:00:00' },
+      { prod: 'П2', group_id: 2, comp: 'Г', beg_time: '2026-12-16T10:00:00', end_time: null }
+    ]
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    const sub1 = m.rows.find((r) => r.kind === 'subtotal' && r.level === 1 && String(r.groupPath[0]).startsWith('П1'))
+    expect(sub1.values[2]).toBe('Итого (16.12.2026 09:15 - 16.12.2026 12:30)')
+    const sub2 = m.rows.find((r) => r.kind === 'subtotal' && r.level === 1 && String(r.groupPath[0]).startsWith('П2'))
+    expect(sub2.values[2]).toBe('Итого (16.12.2026 10:00 - )')
+  })
+})

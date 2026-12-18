@@ -2,6 +2,7 @@
 // строки подытогов и общий итог, вычисляемые колонки. Один источник истины (ADR-1):
 // всё, включая объединения, выводится из массива строк.
 import { evaluate } from './expr.js'
+import { columnFormat, emptyOverrideText, formatCell } from '../report/format.js'
 
 const FUNCS = new Set(['sum', 'avg', 'min', 'max', 'count', 'countDistinct', 'groupSum', 'groupAvg', 'groupMin', 'groupMax', 'groupCount', 'groupCountDistinct'])
 
@@ -532,6 +533,62 @@ export function buildTableModel(rows, columns, opts = {}) {
     for (const child of source.children.values()) forEachRowInSubtree(child, cb)
   }
 
+  // Значение для сравнения min/max: число, дата/время (ISO/Date) или строка.
+  const comparableTime = (raw) => {
+    if (raw instanceof Date) return raw.getTime()
+    const text = String(raw).trim()
+    if (/^-?\d+(?:[.,]\d+)?$/.test(text)) return Number(text.replace(',', '.'))
+    const ms = Date.parse(text.includes(' ') ? text.replace(' ', 'T') : text)
+    return Number.isFinite(ms) ? ms : null
+  }
+  // Подстановки aggregateText (ADR-235): {value} — значение группы; {min:field} и
+  // {max:field} — минимальное/максимальное значение поля по строкам группы.
+  // Для max пустое значение считается максимумом (незавершённое приготовление).
+  const renderAggregateText = (tpl, node, kind) => {
+    const groupValue = node && node.level >= 0 ? node.values?.[0] ?? '' : ''
+    if (tpl.includes('{value}') && !groupValue) return ''
+    let text = tpl.includes('{value}') ? tpl.split('{value}').join(groupValue) : tpl
+    const source = kind === 'grandtotal' || !node || node.level < 0 ? root : node
+    return text.replace(/\{(min|max):([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, op, name) => {
+      const target = resolveColumnRef(name)?.col || null
+      const fieldName = target?.field || name
+      let chosen = null
+      let hasValue = false
+      let hasEmpty = false
+      forEachRowInSubtree(source, (row) => {
+        const raw = row?.[fieldName]
+        if (raw === null || raw === undefined || raw === '') {
+          hasEmpty = true
+          return
+        }
+        hasValue = true
+        if (chosen === null) {
+          chosen = raw
+          return
+        }
+        const a = comparableTime(raw)
+        const b = comparableTime(chosen)
+        const isLess = a !== null && b !== null ? a < b : String(raw) < String(chosen)
+        const isGreater = a !== null && b !== null ? a > b : String(raw) > String(chosen)
+        if (op === 'min' ? isLess : isGreater) chosen = raw
+      })
+      if (op === 'max' && hasEmpty) chosen = null
+      if (!hasValue) chosen = null
+      if (chosen === null || chosen === undefined || chosen === '') {
+        const override = target ? emptyOverrideText(target, null) : null
+        return override !== null ? override : ''
+      }
+      if (target) {
+        const spec = columnFormat(target, null)
+        if (spec) {
+          const formatted = formatCell(spec.format, spec.decimals, chosen)
+          if (formatted !== null) return formatted
+        }
+      }
+      return String(chosen)
+    })
+  }
+
   const resolveRowReference = (name, row, leafNode) => {
     const ref = resolveColumnRef(name)
     if (!ref) return row?.[name]
@@ -721,11 +778,9 @@ export function buildTableModel(rows, columns, opts = {}) {
           if (col.hideInSubtotal) {
             values[i] = ''
           } else if (aggText !== undefined && (kind === 'grandtotal' || (info && node && node.level < info.level))) {
-            // Текст в строке итога у групповой колонки-потомка (ADR-228): {value} — значение
-            // группы-предка (первое значение уровня подытога), в общем итоге без {value}.
-            const tpl = String(aggText)
-            const value = node && node.level >= 0 ? node.values?.[0] ?? '' : ''
-            values[i] = tpl.includes('{value}') && !value ? '' : tpl.split('{value}').join(value)
+            // Текст в строке итога у групповой колонки-потомка (ADR-228, ADR-235):
+            // {value} — значение группы-предка, {min:field}/{max:field} — границы по строкам группы.
+            values[i] = renderAggregateText(String(aggText), node, kind)
           } else if (info && col.aggregate) {
             let totalValue
             if (kind === 'grandtotal') {
@@ -744,11 +799,9 @@ export function buildTableModel(rows, columns, opts = {}) {
           }
         }
       } else if (!rowScope && (col.aggregateText || col.aggregate_text)) {
-        // В строке итога вместо агрегата или выражения — текст из шаблона (ADR-190);
-        // {value} — значение группы, в общем итоге его нет
-        const tpl = String(col.aggregateText ?? col.aggregate_text)
-        // {value} привязан к группе: в общем итоге ключа нет, и ячейка остаётся пустой
-        values[i] = tpl.includes('{value}') && (!node || !node.key) ? '' : tpl.split('{value}').join(node?.values?.[0] ?? '')
+        // В строке итога вместо агрегата или выражения — текст из шаблона (ADR-190, ADR-235);
+        // {value} — значение группы, {min:field}/{max:field} — границы по строкам группы.
+        values[i] = renderAggregateText(String(col.aggregateText ?? col.aggregate_text), node, kind)
       } else if (col.expression) {
         const exprNode = kind === 'grandtotal' ? root : node
         if (kind !== 'detail' && col.aggregate) {
