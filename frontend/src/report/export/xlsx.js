@@ -241,6 +241,21 @@ function addSheet(wb, block, rows, styles, name) {
     const index = leaves.findIndex((l) => l.col.field === columnKey || l.col.title === columnKey)
     return index < 0 ? undefined : row.values?.[index]
   }
+  // Переопределение пустого значения колонки (nullText, ADR-234): строка пишется текстом,
+  // число — числом с форматом колонки; без переопределения — прежний вид (— / пусто).
+  const writeEmptyCell = (cell, col) => {
+    const override = col.nullText
+    if (override !== undefined && override !== null) {
+      if (typeof override === 'number' && Number.isFinite(override)) {
+        cell.value = override
+        return isNumericStyle(col.format, col.decimals) ? excelNumberFormat(col.format, col.decimals) : null
+      }
+      cell.value = String(override)
+      return null
+    }
+    cell.value = col.aggregate || col.expression ? styles.nullText || '—' : ''
+    return null
+  }
 
   model.rows.forEach((row, ri) => {
     const excelRow = ws.getRow(depth + ri + 1)
@@ -253,11 +268,15 @@ function addSheet(wb, block, rows, styles, name) {
       const base = zoneStyle(styles, styleZone)
       let numFmt = null // задаём после cell.style: присвоение style затирает числовой формат
 
-      if (col.group && row.kind !== 'detail') {
+      // В подытоге групповая колонка обычно содержит подпись/пустое значение, но у
+      // колонок с aggregate/expression там число (ADR-233): его нельзя превращать в
+      // строку, иначе Excel покажет сырое число текстом без формата и выравнивания.
+      const isGroupSubtotalText = col.group && row.kind !== 'detail' && !(typeof raw === 'number' && Number.isFinite(raw))
+      if (isGroupSubtotalText) {
         cell.value = String(raw ?? '')
       } else if (col.expression || col.aggregate) {
         if (raw === null || raw === undefined || raw === '') {
-          cell.value = styles.nullText || '—'
+          numFmt = writeEmptyCell(cell, col)
         } else if (isNumericStyle(col.format, col.decimals) && Number.isFinite(Number(raw))) {
           cell.value = Number(raw)
           numFmt = excelNumberFormat(col.format, col.decimals)
@@ -266,23 +285,42 @@ function addSheet(wb, block, rows, styles, name) {
         }
       } else if (col.type === 'bool' && !col.format) {
         // Символы вместо true/false — как в таблице на экране (ADR-211)
-        cell.value = raw === null || raw === undefined || raw === '' ? '' : formatCell('bool', undefined, raw)
+        if (raw === null || raw === undefined || raw === '') numFmt = writeEmptyCell(cell, col)
+        else cell.value = formatCell('bool', undefined, raw)
       } else if (col.type === 'date' || isDateStyle(col.format)) {
-        const d = toDate(raw)
-        if (d) {
-          cell.value = d
-          numFmt = isDateStyle(col.format) ? excelNumberFormat(col.format, col.decimals) : 'dd.mm.yyyy'
-        } else cell.value = String(raw ?? '')
+        if (raw === null || raw === undefined || raw === '') numFmt = writeEmptyCell(cell, col)
+        else {
+          const d = toDate(raw)
+          if (d) {
+            cell.value = d
+            numFmt = isDateStyle(col.format) ? excelNumberFormat(col.format, col.decimals) : 'dd.mm.yyyy'
+          } else cell.value = String(raw)
+        }
       } else if (typeof raw === 'number') {
         cell.value = raw
         if (col.format) numFmt = excelNumberFormat(col.format, col.decimals)
+      } else if (raw === null || raw === undefined || raw === '') {
+        numFmt = writeEmptyCell(cell, col)
       } else {
-        cell.value = raw === null || raw === undefined ? '' : String(raw)
+        cell.value = String(raw)
       }
 
       cell.style = { ...base }
       if (numFmt) cell.numFmt = numFmt
-      if (col.align) cell.alignment = { ...cell.alignment, horizontal: col.align }
+      // Выравнивание как на экране (TableView): числовые колонки по правому краю,
+      // явное align колонки/стиля колонки — главнее. Для подытогов это особенно
+      // заметно, если число раньше уходило строкой влево.
+      const styleColumn = col.field ? styles.columns?.[col.field] : null
+      const numericColumn = !!(
+        col.aggregate ||
+        col.expression ||
+        col.format === 'percent' ||
+        (typeof col.format === 'object' && col.format?.style === 'percent')
+      )
+      const numericAlign = styles.layout?.numericAlign || 'right'
+      const explicitAlign = styleColumn?.align || col.align
+      if (explicitAlign) cell.alignment = { ...cell.alignment, horizontal: explicitAlign }
+      else if (numericColumn) cell.alignment = { ...cell.alignment, horizontal: numericAlign === 'inherit' ? 'right' : numericAlign }
       if (col.type === 'date' || isDateStyle(col.format)) cell.alignment = { ...cell.alignment, horizontal: 'center' }
 
       // правила условного форматирования — те же, что на экране

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { columnFormat, formatBool, formatCell, normalizeFormat } from './format.js'
+import { columnFormat, formatBool, formatCell, normalizeFormat, emptyOverrideText } from './format.js'
 
 const NBSP = '\u00a0'
 
@@ -188,5 +188,16 @@ describe('ADR-201: десятичное округление и точность
     const col = { field: 'val', type: 'float', decimals: 2 }
     expect(columnFormat(col, undefined)).toEqual({ format: 'number', decimals: 2 })
     expect(formatCell(columnFormat(col).format, columnFormat(col).decimals, 1.005)).toBe('1,01')
+  })
+})
+
+
+describe('emptyOverrideText: nullText колонки (ADR-234)', () => {
+  it('строка выводится как есть, число — по формату колонки', () => {
+    expect(emptyOverrideText({ nullText: 'нет данных' }, null)).toBe('нет данных')
+    expect(emptyOverrideText({ nullText: '' }, null)).toBe('')
+    expect(emptyOverrideText({ nullText: 0, format: 'number', decimals: 2 }, null)).toBe('0,00')
+    expect(emptyOverrideText({ nullText: 0, format: 'percent', decimals: 0 }, null)).toBe('0 %')
+    expect(emptyOverrideText({}, null)).toBeNull()
   })
 })

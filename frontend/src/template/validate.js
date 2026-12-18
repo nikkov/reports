@@ -1254,6 +1254,9 @@ function checkGaugeZones(block, base, errors) {
         if (col.aggregateFallback !== undefined && (typeof col.expression !== 'string' || !col.expression)) {
           errors.push({ path: `${cpath}.aggregateFallback`, message: 'aggregateFallback требует expression и aggregate' })
         }
+        if (col.nullText !== undefined && !(typeof col.nullText === 'string' || (typeof col.nullText === 'number' && Number.isFinite(col.nullText)))) {
+          errors.push({ path: `${cpath}.nullText`, message: 'nullText колонки — строка или число' })
+        }
         if (col.groupTotal) {
           if (col.group) {
             errors.push({ path: cpath, message: 'groupTotal не для групповой колонки' })
@@ -1283,6 +1286,25 @@ function checkGaugeZones(block, base, errors) {
               path: cpath,
               message: 'groupTogether нужен предыдущий уровень: перед колонкой должна быть групповая колонка'
             })
+          }
+        }
+        if (col.groupWith !== undefined) {
+          if (typeof col.groupWith !== 'string' || !col.groupWith.trim()) {
+            errors.push({ path: `${cpath}.groupWith`, message: 'groupWith не может быть пустым' })
+          } else if (!col.group) {
+            errors.push({ path: `${cpath}.groupWith`, message: 'groupWith допустим только у групповой колонки' })
+          } else if (col.groupTogether) {
+            errors.push({ path: `${cpath}.groupWith`, message: 'groupWith несовместим с groupTogether' })
+          } else {
+            const anchor = block.columns.slice(0, ci).find(
+              (c) => c && c.group && !Array.isArray(c.children) && [c.field, c.key, c.title].includes(col.groupWith.trim())
+            )
+            if (!anchor) {
+              errors.push({
+                path: `${cpath}.groupWith`,
+                message: `groupWith: «${col.groupWith}» не является групповой колонкой выше в таблице`
+              })
+            }
           }
         }
         // Скрытая колонка (ADR-158): значения берутся из источника, но на экран не попадают.

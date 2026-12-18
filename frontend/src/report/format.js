@@ -203,3 +203,21 @@ export function columnFormat(col, styleColumn) {
   if (col?.aggregate || col?.decimals !== undefined) return { format: 'number', decimals: col?.decimals }
   return null
 }
+
+/**
+ * Текст для пустой ячейки с учётом переопределения колонки (nullText, ADR-234):
+ * строка печатается как есть, число — по формату колонки. null — переопределения нет.
+ */
+export function emptyOverrideText(col, styleColumn) {
+  const raw = col?.nullText
+  if (raw === undefined || raw === null) return null
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const spec = columnFormat(col, styleColumn)
+    if (spec) {
+      const text = formatCell(spec.format, spec.decimals, raw)
+      if (text !== null) return text
+    }
+    return String(raw)
+  }
+  return String(raw)
+}

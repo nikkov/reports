@@ -12,17 +12,36 @@ function isNullKey(v) {
 }
 
 // Уровни группировки: обычная группа открывает уровень, groupTogether добавляет колонку
-// в текущий уровень — значения пары образуют одну группу (ADR-212).
+// в текущий уровень — значения пары образуют одну группу (ADR-212). groupWith добавляет
+// колонку в уровень уже объявленной выше групповой колонки (ADR-232): её значения
+// группируются по этой колонке, даже если между ними стоит другая группа.
 export function groupLevelsOf(columns) {
   const levels = []
+  const levelByIndex = new Map()
+  const groupIndexByName = new Map()
   columns.forEach((col, index) => {
-    if (!col.group) return
-    if (col.groupTogether && levels.length) {
-      levels[levels.length - 1].columns.push({ col, index })
-    } else {
-      levels.push({ columns: [{ col, index }], subtotal: false })
+    if (!col || !col.group) return
+    for (const name of [col.field, col.key, col.title]) {
+      if (typeof name === 'string' && name && !groupIndexByName.has(name)) groupIndexByName.set(name, index)
     }
-    if (col.subtotal) levels[levels.length - 1].subtotal = true
+  })
+  columns.forEach((col, index) => {
+    if (!col || !col.group) return
+    const anchorName = typeof col.groupWith === 'string' ? col.groupWith.trim() : ''
+    let level = null
+    if (anchorName) {
+      const anchorIndex = groupIndexByName.get(anchorName)
+      if (anchorIndex !== undefined && anchorIndex < index) level = levelByIndex.get(anchorIndex) || null
+    } else if (col.groupTogether && levels.length) {
+      level = levels[levels.length - 1]
+    }
+    if (!level) {
+      level = { columns: [], subtotal: false }
+      levels.push(level)
+    }
+    level.columns.push({ col, index })
+    levelByIndex.set(index, level)
+    if (col.subtotal) level.subtotal = true
   })
   return levels
 }
@@ -382,7 +401,7 @@ export function buildTableModel(rows, columns, opts = {}) {
           let fieldName = ref?.col?.field || name
           if (ref?.col?.expression) {
             const info = groupColumnInfo.get(ref.index)
-            if (info && info.level < d && info.level >= k && groupValues.has(ref.index)) {
+            if (info && info.level <= d && info.level >= k && groupValues.has(ref.index)) {
               const acc = exprGroupAccMap(k, info).get(pathKeyForRow(i, k))
               return acc ? { [name]: acc } : null
             }

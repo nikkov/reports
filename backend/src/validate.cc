@@ -179,6 +179,7 @@ void checkTableBlock(ValidationResult &r,
 
     bool seenLeaf = false;
     std::set<std::string> leafFields;
+    std::set<std::string> seenGroupNames;
 
     std::function<void(const Json::Value &, const std::string &, bool)> walk =
         [&](const Json::Value &col, const std::string &cpath, bool topLevel) {
@@ -207,6 +208,12 @@ void checkTableBlock(ValidationResult &r,
             const bool onlyText = col.isMember("aggregateText") || col.isMember("aggregate_text");
             if (!hasField && !hasExpr && !onlyText) addError(r, cpath, "нужно указать field или expression");
             if (hasField && hasExpr) addError(r, cpath, "нельзя указывать одновременно field и expression");
+            if (col.isMember("nullText")) {
+                const Json::Value &nt = col["nullText"];
+                if (!nt.isString() && !nt.isNumeric()) {
+                    addError(r, cpath + ".nullText", "nullText колонки — строка или число");
+                }
+            }
             if (col.isMember("aggregateFallback")) {
                 const Json::Value &fb = col["aggregateFallback"];
                 if (!fb.isString() || fb.asString().empty()) {
@@ -222,6 +229,24 @@ void checkTableBlock(ValidationResult &r,
                 addError(r, cpath, "групповая колонка должна идти до обычных: порядок колонок задаёт порядок группировки");
             }
             if (!group) seenLeaf = true;
+            if (col.isMember("groupWith")) {
+                const std::string gw = asString(col["groupWith"]);
+                if (gw.empty()) {
+                    addError(r, cpath + ".groupWith", "groupWith не может быть пустым");
+                } else if (!group) {
+                    addError(r, cpath + ".groupWith", "groupWith допустим только у групповой колонки");
+                } else if (col["groupTogether"].asBool()) {
+                    addError(r, cpath + ".groupWith", "groupWith несовместим с groupTogether");
+                } else if (!seenGroupNames.count(gw)) {
+                    addError(r, cpath + ".groupWith",
+                             "groupWith: «" + gw + "» не является групповой колонкой выше в таблице");
+                }
+            }
+            if (group) {
+                for (const std::string &name : {asString(col["field"]), asString(col["key"]), asString(col["title"])}) {
+                    if (!name.empty()) seenGroupNames.insert(name);
+                }
+            }
             if (col["subtotal"].asBool() && !group) {
                 addError(r, cpath, "подытог допустим только у групповой колонки");
             }

@@ -3089,6 +3089,7 @@ int main() {
         std::vector<Leaf> leaves;
         std::vector<std::vector<std::size_t>> groupLevels;
         std::vector<int> subtotalLevels;
+        std::map<std::string, std::size_t> groupLevelByName;
         std::function<void(const Json::Value &)> walk = [&](const Json::Value &col) {
             // скрытая колонка (ADR-158) не попадает на экран и в файл. Если она групповая —
             // остаётся в листе для группировки и подытогов и сжимается перед записью (ADR-191)
@@ -3125,12 +3126,36 @@ int main() {
             }
             if (col["group"].asBool()) {
                 // groupTogether добавляет колонку в текущий уровень: пара значений — одна
-                // группа (ADR-212); обычная группа открывает новый уровень.
-                const bool together = col["groupTogether"].asBool() && !groupLevels.empty();
-                if (together) groupLevels.back().push_back(leaves.size());
-                else groupLevels.push_back({leaves.size()});
+                // группа (ADR-212); groupWith — в уровень уже объявленной выше групповой
+                // колонки (ADR-232); обычная группа открывает новый уровень.
+                const std::string groupWith = col.isMember("groupWith") && col["groupWith"].isString()
+                                                  ? col["groupWith"].asString()
+                                                  : "";
+                std::size_t levelIndex = 0;
+                bool placed = false;
+                if (!groupWith.empty()) {
+                    const auto it = groupLevelByName.find(groupWith);
+                    if (it != groupLevelByName.end()) {
+                        levelIndex = it->second;
+                        groupLevels[levelIndex].push_back(leaves.size());
+                        placed = true;
+                    }
+                }
+                if (!placed && col["groupTogether"].asBool() && !groupLevels.empty()) {
+                    levelIndex = groupLevels.size() - 1;
+                    groupLevels[levelIndex].push_back(leaves.size());
+                    placed = true;
+                }
+                if (!placed) {
+                    groupLevels.push_back({leaves.size()});
+                    levelIndex = groupLevels.size() - 1;
+                }
+                for (const std::string &name : {col.get("field", "").asString(), col.get("key", "").asString(),
+                                                col.get("title", "").asString()}) {
+                    if (!name.empty() && !groupLevelByName.count(name)) groupLevelByName[name] = levelIndex;
+                }
                 if (col["subtotal"].asBool()) {
-                    const int level = static_cast<int>(groupLevels.size()) - 1;
+                    const int level = static_cast<int>(levelIndex);
                     if (std::find(subtotalLevels.begin(), subtotalLevels.end(), level) == subtotalLevels.end()) {
                         subtotalLevels.push_back(level);
                     }

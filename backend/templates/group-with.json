@@ -1,0 +1,105 @@
+{
+  "version": 2,
+  "id": "group-with",
+  "title": "Группировка колонок по другой групповой колонке",
+  "description": "Колонки «Масса комп, т», «Доля комп, %» и «Масса по линиям, т» входят в уровень колонки «Операция» (groupWith), поэтому объединяются по операции, хотя группировка строк по «Компоненту» остаётся по его наименованию: разные наименования одной операции дают одну цифру.",
+  "params": [],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sales": {
+      "connection": "main",
+      "sql": "WITH v(product, prod_value, operation, component, line_mass) AS (VALUES ('Продукт 1',100,10,'Компонент А',40),('Продукт 1',100,10,'Компонент Б',40),('Продукт 1',100,11,'Компонент В',20),('Продукт 2',200,20,'Компонент Г',60),('Продукт 2',200,20,'Компонент Д',60)) SELECT product, prod_value, operation, component, line_mass FROM v ORDER BY product, operation, component"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Строки группируются по продукту → операции → компоненту: у операции 10 два разных компонента (А и Б) с одной массой 40. Колонки «Масса комп, т», «Доля комп, %» и «Масса по линиям, т» помечены groupWith: \"operation\" — они входят в уровень «Операция», поэтому в строках разных компонентов одной операции выводятся одной объединённой цифрой; колонка «Компонент» продолжает группироваться по наименованию. Суммы операции считаются один раз, без удвоения по числу наименований.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Группировка по операции при строках по компонентам",
+      "dataKey": "sales",
+      "span": 12,
+      "grandTotal": false,
+      "collapsible": false,
+      "subtotalLabel": "Итого {value}",
+      "columns": [
+        {
+          "field": "product",
+          "title": "Продукт",
+          "group": true,
+          "subtotal": true
+        },
+        {
+          "field": "prod_value",
+          "title": "Масса продукта, т",
+          "group": true,
+          "groupTogether": true,
+          "hideInSubtotal": true,
+          "type": "float",
+          "format": "number",
+          "decimals": 2
+        },
+        {
+          "field": "operation",
+          "title": "Операция",
+          "group": true
+        },
+        {
+          "field": "component",
+          "title": "Наименование компонента",
+          "group": true,
+          "aggregateText": "Итого компоненты {value}"
+        },
+        {
+          "title": "Масса комп, т",
+          "key": "comp_mass",
+          "expression": "prod_value * line_mass / groupSum(line_mass, product)",
+          "group": true,
+          "groupWith": "operation",
+          "aggregate": "sum",
+          "aggregateFallback": "prod_value",
+          "type": "float",
+          "format": "number",
+          "decimals": 2
+        },
+        {
+          "title": "Доля комп, %",
+          "expression": "comp_mass / groupSum(comp_mass, product)",
+          "group": true,
+          "groupWith": "operation",
+          "aggregate": "sum",
+          "aggregateFallback": "1",
+          "type": "float",
+          "format": "percent",
+          "decimals": 2
+        },
+        {
+          "field": "line_mass",
+          "title": "Масса по линиям, т",
+          "group": true,
+          "groupWith": "operation",
+          "aggregate": "sum",
+          "type": "float",
+          "format": "number",
+          "decimals": 2
+        }
+      ]
+    }
+  ]
+}

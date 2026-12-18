@@ -789,3 +789,60 @@ describe('buildTableModel: aggregateFallback при отсутствии зна�
     expect(g.values[4]).toBeCloseTo(1)
   })
 })
+
+
+describe('buildTableModel: groupWith — колонка в уровне другой группы (ADR-232)', () => {
+  const cols = [
+    { field: 'prod', title: 'Продукт', group: true, subtotal: true },
+    { field: 'prod_value', title: 'Масса продукта, т', group: true, groupTogether: true },
+    { field: 'operation', title: 'Операция', group: true },
+    { field: 'comp_name', title: 'Наименование компонента', group: true },
+    {
+      title: 'Масса комп, т',
+      key: 'comp_mass',
+      group: true,
+      groupWith: 'operation',
+      aggregate: 'sum',
+      aggregateFallback: 'prod_value',
+      expression: 'prod_value * comp_value / groupSum(comp_value, prod)'
+    },
+    {
+      title: 'Доля комп, %',
+      group: true,
+      groupWith: 'operation',
+      aggregate: 'sum',
+      aggregateFallback: '1',
+      expression: 'comp_mass / groupSum(comp_mass, prod)'
+    },
+    { field: 'comp_value', title: 'Масса по линиям, т', group: true, groupWith: 'operation', aggregate: 'sum' }
+  ]
+  const rows = [
+    { prod: 'P', prod_value: 100, operation: 10, comp_name: 'А', comp_value: 60 },
+    { prod: 'P', prod_value: 100, operation: 10, comp_name: 'Б', comp_value: 60 },
+    { prod: 'P', prod_value: 100, operation: 11, comp_name: 'В', comp_value: 40 },
+    { prod: 'P', prod_value: 100, operation: 11, comp_name: 'В', comp_value: 40 }
+  ]
+  it('mass-колонки объединяются на операцию, компонент — по наименованию', () => {
+    const m = buildTableModel(rows, cols, { grandTotal: false })
+    expect(m.groupLevels.map((l) => l.map((x) => x || null))).toEqual([
+      ['prod', 'prod_value'],
+      ['operation', null, null, 'comp_value'],
+      ['comp_name']
+    ])
+    const op10 = m.rows.find((r) => r.kind === 'detail' && r.values[2] === 10)
+    // два разных наименования одной операции — одна цифра на операцию (доля 60 от 100)
+    expect(op10.values[4]).toBeCloseTo(60)
+    expect(op10.values[5]).toBeCloseTo(0.6)
+    expect(op10.values[6]).toBeCloseTo(60)
+    const merges = m.merges
+    // колонка «Наименование компонента» (3) объединяется только внутри одного имени,
+    // а mass-колонки (4,5,6) — на все строки операции
+    expect(merges.some((x) => x.col === 4 && x.row === 0 && x.rowspan === 2)).toBe(true)
+    expect(merges.some((x) => x.col === 3 && x.row === 0 && x.rowspan > 1)).toBe(false)
+    expect(merges.some((x) => x.col === 3 && x.row === 2 && x.rowspan === 2)).toBe(true)
+    const sub = m.rows.find((r) => r.kind === 'subtotal')
+    expect(sub.values[4]).toBeCloseTo(100)
+    expect(sub.values[5]).toBeCloseTo(1)
+    expect(sub.values[6]).toBeCloseTo(100)
+  })
+})

@@ -711,6 +711,11 @@ export default {
           "type": "boolean",
           "description": "войти в группу предыдущей групповой колонки: пара значений образует один уровень (ADR-212)"
         },
+        "groupWith": {
+          "type": "string",
+          "minLength": 1,
+          "description": "поле (или key/заголовок) групповой колонки выше по таблице, в уровень которой входит эта групповая колонка (ADR-232)"
+        },
         "subtotal": {
           "type": "boolean"
         },
@@ -739,6 +744,17 @@ export default {
           "type": "string",
           "minLength": 1,
           "description": "выражение для итога группы, если агрегат пуст (нужны expression и aggregate; ADR-231)"
+        },
+        "nullText": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "что выводить в пустой ячейке колонки вместо «—»/пусто: строка или число (число форматируется по формату колонки; ADR-234)"
         },
         "groupTotal": {
           "type": "boolean",

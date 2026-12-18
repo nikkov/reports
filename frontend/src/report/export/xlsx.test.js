@@ -252,3 +252,97 @@ describe('Excel: булевы колонки (ADR-211)', () => {
     expect(row.getCell(3).value).toBe('')
   })
 })
+
+
+describe('Excel: форматирование подытогов (ADR-233)', () => {
+  it('числа в подытогах остаются числами с числовым форматом и выравниванием', async () => {
+    const b = {
+      type: 'table',
+      title: 'Подытоги',
+      grandTotal: false,
+      columns: [
+        { field: 'region', title: 'Регион', group: true, subtotal: true },
+        { field: 'op', title: 'Операция', group: true },
+        {
+          title: 'Масса',
+          key: 'mass',
+          expression: 'amount * 2',
+          group: true,
+          groupWith: 'op',
+          aggregate: 'sum',
+          format: 'number',
+          decimals: 2
+        },
+        {
+          title: 'Доля',
+          expression: 'amount / 10',
+          group: true,
+          groupWith: 'op',
+          aggregate: 'sum',
+          format: 'percent',
+          decimals: 2
+        },
+        { field: 'amount', title: 'Сумма', group: true, groupWith: 'op', aggregate: 'sum', format: 'number', decimals: 2 }
+      ]
+    }
+    const styles = resolveStyles({ styles: { preset: 'default' } }, b)
+    const blob = await buildWorkbook({
+      block: b,
+      rows: [
+        { region: 'Север', op: 1, amount: 10 },
+        { region: 'Север', op: 1, amount: 10 }
+      ],
+      styles
+    })
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await blob.arrayBuffer()))
+    const ws = wb.worksheets[0]
+    let subtotalRow = null
+    for (let r = 1; r <= ws.rowCount; r++) {
+      if (String(ws.getRow(r).getCell(1).value ?? '').startsWith('Итого')) { subtotalRow = r; break }
+    }
+    expect(subtotalRow).toBeGreaterThan(0)
+    const mass = ws.getCell(subtotalRow, 3)
+    expect(mass.type).toBe(ExcelJS.ValueType.Number)
+    expect(mass.value).toBeCloseTo(20)
+    expect(mass.numFmt).toBe('# ##0.00')
+    expect(mass.alignment?.horizontal).toBe('right')
+    const share = ws.getCell(subtotalRow, 4)
+    expect(share.type).toBe(ExcelJS.ValueType.Number)
+    expect(share.value).toBeCloseTo(1)
+    expect(share.numFmt).toBe('0.00%')
+    expect(share.alignment?.horizontal).toBe('right')
+    const amount = ws.getCell(subtotalRow, 5)
+    expect(amount.type).toBe(ExcelJS.ValueType.Number)
+    expect(amount.value).toBeCloseTo(10)
+    expect(amount.numFmt).toBe('# ##0.00')
+    expect(amount.alignment?.horizontal).toBe('right')
+  })
+})
+
+
+describe('Excel: nullText колонки (ADR-234)', () => {
+  it('пустые ячейки выводят строку или число из шаблона колонки', async () => {
+    const b = {
+      type: 'table',
+      title: 'Пустые значения',
+      grandTotal: false,
+      columns: [
+        { field: 'name', title: 'Имя', nullText: 'нет данных' },
+        { field: 'amount', title: 'Сумма', type: 'float', format: 'number', decimals: 2, nullText: 0 },
+        { field: 'plain', title: 'Без переопределения', type: 'float', format: 'number', decimals: 2 }
+      ]
+    }
+    const styles = resolveStyles({ styles: { preset: 'default' } }, b)
+    const blob = await buildWorkbook({ block: b, rows: [{ name: null, amount: null, plain: null }], styles })
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await blob.arrayBuffer()))
+    const ws = wb.worksheets[0]
+    const row = ws.getRow(2)
+    expect(row.getCell(1).value).toBe('нет данных')
+    expect(row.getCell(2).type).toBe(ExcelJS.ValueType.Number)
+    expect(row.getCell(2).value).toBe(0)
+    expect(row.getCell(2).numFmt).toBe('# ##0.00')
+    expect(row.getCell(3).value).toBe('')
+  })
+})

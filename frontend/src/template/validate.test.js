@@ -674,3 +674,37 @@ describe('aggregateFallback (ADR-231)', () => {
     expect(validateTemplate(noExpr).errors.some((e) => e.message.includes('aggregateFallback требует'))).toBe(true)
   })
 })
+
+
+describe('groupWith (ADR-232)', () => {
+  it('принимает ссылку на групповую колонку выше и ловит ошибки', () => {
+    const t = base()
+    t.blocks[1].columns.splice(1, 0, { field: 'operation', title: 'Операция', group: true })
+    t.blocks[1].columns.splice(2, 0, { field: 'amount2', title: 'Сумма 2', group: true, groupWith: 'operation' })
+    expect(validateTemplate(t).errors.filter((e) => e.message.includes('groupWith'))).toEqual([])
+    const notGroup = base()
+    notGroup.blocks[1].columns.splice(1, 0, { field: 'amount2', title: 'Сумма 2', group: true, groupWith: 'product' })
+    expect(validateTemplate(notGroup).errors.some((e) => e.message.includes('groupWith'))).toBe(true)
+    const noGroup = base()
+    noGroup.blocks[1].columns.push({ field: 'amount2', title: 'Сумма 2', groupWith: 'region' })
+    expect(validateTemplate(noGroup).errors.some((e) => e.message.includes('groupWith'))).toBe(true)
+    const conflict = base()
+    conflict.blocks[1].columns.splice(1, 0, { field: 'amount2', title: 'Сумма 2', group: true, groupWith: 'region', groupTogether: true })
+    expect(validateTemplate(conflict).errors.some((e) => e.message.includes('groupWith'))).toBe(true)
+  })
+})
+
+
+describe('nullText колонки (ADR-234)', () => {
+  it('принимает строку и число, ловит остальные типы', () => {
+    const ok = base()
+    ok.blocks[1].columns[2].nullText = 'нет данных'
+    expect(validateTemplate(ok).errors.filter((e) => e.message.includes('nullText'))).toEqual([])
+    const okNum = base()
+    okNum.blocks[1].columns[2].nullText = 0
+    expect(validateTemplate(okNum).errors.filter((e) => e.message.includes('nullText'))).toEqual([])
+    const bad = base()
+    bad.blocks[1].columns[2].nullText = { value: 0 }
+    expect(validateTemplate(bad).errors.some((e) => e.path.endsWith('.nullText'))).toBe(true)
+  })
+})

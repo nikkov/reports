@@ -102,7 +102,7 @@ const props = defineProps({
   searchCol: { type: Number, default: -1 }
 })
 
-import { columnFormat, formatCell } from './format.js'
+import { columnFormat, emptyOverrideText, formatCell } from './format.js'
 import { ruleStyleFor } from './rules.js'
 const collapsed = ref(new Set())
 // Детали групп, подгруженные по требованию: путь группы → { rows, total }
@@ -500,14 +500,18 @@ async function toggle(path) {
 
 function formatValue(col, value) {
   if (col.expression && brokenExpr.value.has(col.title)) return '⚠'
-  if (value === null || value === undefined || value === '') return col.aggregate || col.expression ? '—' : ''
   // формат: колонка задаёт, стиль колонки (styles.columns.<field>.format) перекрывает
   // cellText получает исходную колонку шаблона (у неё есть field), а не обогащённую колонку витрины
   const styleColumn = props.styles?.columns?.[col.field]
+  const override = emptyOverrideText(col, styleColumn)
+  if (value === null || value === undefined || value === '') {
+    if (override !== null) return override
+    return col.aggregate || col.expression ? '—' : ''
+  }
   const spec = columnFormat(col, styleColumn)
   if (!spec) return String(value)
   const text = formatCell(spec.format, spec.decimals, value)
-  return text === null ? '—' : text
+  return text === null ? (override !== null ? override : '—') : text
 }
 
 function cellText(row, key) {
