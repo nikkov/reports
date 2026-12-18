@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localToUtcValue, requestParams } from './params.js'
+import { calcParamValue, localToUtcValue, requestParams } from './params.js'
 
 const pad = (n) => String(n).padStart(2, '0')
 const utcText = (d) =>
@@ -39,5 +39,32 @@ describe('localToUtcValue (ADR-219)', () => {
     const out = requestParams(params, { at: '2026-12-10T07:30', plain: '2026-12-10T07:30' })
     expect(out.at).not.toBe('2026-12-10T07:30')
     expect(out.plain).toBe('2026-12-10T07:30')
+  })
+})
+
+
+describe('calc параметра (ADR-236)', () => {
+  it('прибавляет смещения к выбранной дате/времени', () => {
+    expect(calcParamValue({ type: 'datetime', calc: 'value + 3h' }, '2026-12-10T23:30')).toBe('2026-12-11T02:30')
+    expect(calcParamValue({ type: 'datetime', calc: 'value-1d+30min' }, '2026-12-10T07:30')).toBe('2026-12-09T08:00')
+    expect(calcParamValue({ type: 'date', calc: 'value + 3h' }, '2026-12-10')).toBe('2026-12-10T03:00')
+    expect(calcParamValue({ type: 'date', calc: 'value - 1d' }, '2026-12-10')).toBe('2026-12-09')
+  })
+
+  it('requestParams применяет сначала calc, затем localToUtc', () => {
+    const local = new Date(2026, 11, 10, 10, 30, 0)
+    const params = [
+      { name: 'at', type: 'datetime', calc: 'value + 3h', localToUtc: true },
+      { name: 'raw', type: 'datetime', calc: 'value + 3h' }
+    ]
+    const out = requestParams(params, { at: '2026-12-10T07:30', raw: '2026-12-10T07:30' })
+    expect(out.at).toBe(utcText(local))
+    expect(out.raw).toBe('2026-12-10T10:30')
+  })
+
+  it('date + часы с localToUtc превращается в UTC дату-время', () => {
+    const local = new Date(2026, 11, 10, 3, 0, 0)
+    const out = requestParams([{ name: 'at', type: 'date', calc: 'value + 3h', localToUtc: true }], { at: '2026-12-10' })
+    expect(out.at).toBe(utcText(local))
   })
 })

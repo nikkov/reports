@@ -4,7 +4,7 @@
 import Ajv2020 from 'ajv/dist/2020.js'
 import schema from './schema.js'
 import { analyzeExpression } from '../engine/expr.js'
-import { looksLikeDateExpr, parseDateExpr } from './dates.js'
+import { looksLikeDateExpr, parseDateExpr, parseParamCalc } from './dates.js'
 
 // Шаблон даты (ADR-88): только известные токены и разделители, и только для формата даты.
 const DATE_PATTERN_RE = /YYYY|YY|MM|M|DD|D|HH|H|mm|ss/g
@@ -438,6 +438,18 @@ export function validateTemplate(template) {
       const parsed = parseDateExpr(p.default)
       if (!parsed.ok) {
         errors.push({ path: `${path}.default`, message: `default: ${parsed.error}` })
+      }
+    }
+
+    // Расчет параметра перед запросом (ADR-236): только date/datetime и синтаксис value+смещения.
+    if (p.calc !== undefined) {
+      if (typeof p.calc !== 'string' || !p.calc.trim()) {
+        errors.push({ path: `${path}.calc`, message: 'calc не может быть пустым' })
+      } else if (p.type !== 'date' && p.type !== 'datetime') {
+        errors.push({ path: `${path}.calc`, message: 'calc допустим только для параметра date/datetime' })
+      } else {
+        const parsed = parseParamCalc(p.calc)
+        if (!parsed.ok) errors.push({ path: `${path}.calc`, message: `calc: ${parsed.error}` })
       }
     }
 

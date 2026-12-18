@@ -708,3 +708,18 @@ describe('nullText колонки (ADR-234)', () => {
     expect(validateTemplate(bad).errors.some((e) => e.path.endsWith('.nullText'))).toBe(true)
   })
 })
+
+
+describe('calc параметра (ADR-236)', () => {
+  it('проверяет синтаксис и тип date/datetime', () => {
+    const ok = base()
+    ok.params[0].calc = 'value + 3h'
+    expect(validateTemplate(ok).errors.filter((e) => e.path.endsWith('.calc'))).toEqual([])
+    const bad = base()
+    bad.params[0].calc = 'value + 3q'
+    expect(validateTemplate(bad).errors.some((e) => e.path.endsWith('.calc'))).toBe(true)
+    const wrongType = base()
+    wrongType.params[0] = { name: 'at', type: 'int', calc: 'value + 3h', label: 'x' }
+    expect(validateTemplate(wrongType).errors.some((e) => e.message.includes('calc допустим'))).toBe(true)
+  })
+})

@@ -1,6 +1,8 @@
 // Параметры date/datetime: пользователь выбирает локальное время, а в запрос
 // подставляется UTC (ADR-219). Флаг localToUtc стоит у объявления параметра;
-// без него значение уходит как выбрано.
+// без него значение уходит как выбрано. Расчет параметра (calc, ADR-236) выполняется
+// до localToUtc: к выбранной дате/времени прибавляются смещения value+3h и т.п.
+import { applyCalcSteps, parseParamCalc } from '../template/dates.js'
 
 const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i
 
@@ -30,6 +32,14 @@ export function localToUtcValue(param, value) {
   if (value === null || value === undefined || value === '') return value
   const text = String(value).trim()
   if (param.type === 'date') {
+    // calc мог превратить дату в дату-время (value+3h): такой результат тоже переводим в UTC
+    if (/[T ]\d{2}:\d{2}/.test(text)) {
+      const dt = parseLocalDateTime(text)
+      if (!dt) return value
+      return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}T${pad(
+        dt.getUTCHours()
+      )}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())}`
+    }
     const d = parseLocalDate(text)
     if (!d) return value
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
@@ -45,14 +55,35 @@ export function localToUtcValue(param, value) {
   return value
 }
 
+// Расчет значения датового параметра по calc (ADR-236): value + смещения.
+// Результат — локальная строка; если появилось время (datetime или смещение h/min) —
+// формат даты-времени YYYY-MM-DDTHH:mm, иначе YYYY-MM-DD.
+export function calcParamValue(param, value) {
+  if (!param?.calc) return value
+  if (value === null || value === undefined || value === '') return value
+  if (param.type !== 'date' && param.type !== 'datetime') return value
+  const parsed = parseParamCalc(param.calc)
+  if (!parsed.ok) return value
+  const text = String(value).trim()
+  const hadTime = /[T ]\d{2}:\d{2}/.test(text)
+  const base = param.type === 'date' ? parseLocalDate(text) : parseLocalDateTime(text)
+  if (!base) return value
+  const shifted = applyCalcSteps(base, parsed.steps)
+  const day = `${shifted.getFullYear()}-${pad(shifted.getMonth() + 1)}-${pad(shifted.getDate())}`
+  const withTime = param.type === 'datetime' || parsed.hasTime || hadTime
+  return withTime ? `${day}T${pad(shifted.getHours())}:${pad(shifted.getMinutes())}` : day
+}
+
 export function requestParams(templateOrParams, values) {
   const params = Array.isArray(templateOrParams) ? templateOrParams : templateOrParams?.params || []
-  if (!params.some((p) => p?.localToUtc)) return { ...values }
+  if (!params.some((p) => p?.localToUtc || p?.calc)) return { ...values }
   const out = { ...values }
   for (const p of params) {
-    if (p?.localToUtc && Object.prototype.hasOwnProperty.call(out, p.name)) {
-      out[p.name] = localToUtcValue(p, out[p.name])
-    }
+    if (!Object.prototype.hasOwnProperty.call(out, p.name)) continue
+    let v = out[p.name]
+    if (p?.calc) v = calcParamValue(p, v)
+    if (p?.localToUtc) v = localToUtcValue(p, v)
+    out[p.name] = v
   }
   return out
 }

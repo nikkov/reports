@@ -125,3 +125,49 @@ export function resolveDefaultValue(param, now = new Date()) {
   }
   return String(raw)
 }
+
+
+// Расчет значения параметра перед подстановкой в запрос (ADR-236):
+// value, value+3h, value-1d+2h, value+30min, value+1w, value+2m, value+1y.
+// База value — выбранное пользователем значение; смещения в том же синтаксисе, что у default.
+export function parseParamCalc(expr) {
+  const s = String(expr ?? '').trim()
+  if (!s.startsWith('value')) {
+    return { ok: false, steps: [], hasTime: false, error: `ожидается value и смещения: «${s}»` }
+  }
+  const steps = []
+  let hasTime = false
+  let i = 5
+  while (i < s.length && /\s/.test(s[i])) i++
+  while (i < s.length) {
+    const m = /^([+-])\s*(\d+)\s*(min|h|d|w|m|y)/.exec(s.slice(i))
+    if (!m) {
+      return {
+        ok: false,
+        steps,
+        hasTime,
+        error: `не разобрано «${s.slice(i)}»: ожидается смещение вида +3h, -1d, +30min`
+      }
+    }
+    const unit = m[3]
+    steps.push({ sign: m[1] === '-' ? -1 : 1, amount: Number(m[2]), unit })
+    if (unit === 'h' || unit === 'min') hasTime = true
+    i += m[0].length
+    while (i < s.length && /\s/.test(s[i])) i++
+  }
+  return { ok: true, steps, hasTime, error: null }
+}
+
+export function applyCalcSteps(date, steps) {
+  const out = new Date(date.getTime())
+  for (const { sign, amount, unit } of steps) {
+    const delta = sign * amount
+    if (unit === 'min') out.setMinutes(out.getMinutes() + delta)
+    else if (unit === 'h') out.setHours(out.getHours() + delta)
+    else if (unit === 'd') out.setDate(out.getDate() + delta)
+    else if (unit === 'w') out.setDate(out.getDate() + delta * 7)
+    else if (unit === 'm') out.setMonth(out.getMonth() + delta)
+    else if (unit === 'y') out.setFullYear(out.getFullYear() + delta)
+  }
+  return out
+}

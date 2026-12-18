@@ -155,6 +155,11 @@ export default {
           "type": "boolean",
           "description": "значение date/datetime выбрано в локальной зоне и перед запросом переводится в UTC (ADR-219)"
         },
+        "calc": {
+          "type": "string",
+          "minLength": 1,
+          "description": "расчет значения параметра date/datetime перед подстановкой: value+3h, value-1d и т.п. (ADR-236)"
+        },
         "label": {
           "type": "string"
         },

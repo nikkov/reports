@@ -88,7 +88,7 @@ export const SKIP = {
   kpiBlock: ['type', 'dataKey', 'items', 'valueField', 'compareField', 'deltaField', 'sparkField', 'sparkDataKey'],
   legendBlock: ['type', 'items'],
   imageBlock: ['type', 'src', 'alt'],
-  param: ['name', 'type', 'source', 'options'],
+  param: ['name', 'type', 'source', 'options', 'calc'],
   dataset: ['sql', 'rest', 'join'],
   connection: ['kind', 'auth', 'sslMode'],
   styles: [],

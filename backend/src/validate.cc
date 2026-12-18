@@ -16,6 +16,51 @@ namespace rep {
 
 // Ограничение глубины цепочки объединений (ADR-111), совпадает с клиентом.
 static constexpr int kMaxJoinDepth = 8;
+
+namespace {
+bool CheckParamCalcSyntax(const std::string &expr, std::string &error) {
+    size_t b = 0, e = expr.size();
+    while (b < e && std::isspace(static_cast<unsigned char>(expr[b]))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(expr[e - 1]))) --e;
+    const std::string s = expr.substr(b, e - b);
+    if (s.rfind("value", 0) != 0) {
+        error = "ожидается value и смещения: «" + s + "»";
+        return false;
+    }
+    size_t i = 5;
+    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+    while (i < s.size()) {
+        const char sign = s[i];
+        if (sign != '+' && sign != '-') {
+            error = "не разобрано «" + s.substr(i) + "»: ожидается смещение вида +3h, -1d, +30min";
+            return false;
+        }
+        size_t j = i + 1;
+        while (j < s.size() && std::isspace(static_cast<unsigned char>(s[j]))) ++j;
+        size_t digits = 0;
+        while (j < s.size() && std::isdigit(static_cast<unsigned char>(s[j]))) {
+            ++j;
+            ++digits;
+        }
+        if (digits == 0) {
+            error = "не разобрано «" + s.substr(i) + "»: ожидается смещение вида +3h, -1d, +30min";
+            return false;
+        }
+        while (j < s.size() && std::isspace(static_cast<unsigned char>(s[j]))) ++j;
+        if (s.compare(j, 3, "min") == 0) {
+            j += 3;
+        } else if (j < s.size() && (s[j] == 'h' || s[j] == 'd' || s[j] == 'w' || s[j] == 'm' || s[j] == 'y')) {
+            ++j;
+        } else {
+            error = "не разобрано «" + s.substr(i) + "»: ожидается смещение вида +3h, -1d, +30min";
+            return false;
+        }
+        i = j;
+        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+    }
+    return true;
+}
+}  // namespace
 namespace {
 
 // Длина в символах UTF-8, а не в байтах: «Итого за март» — это 13 символов, хотя байтов 24.
@@ -1118,6 +1163,19 @@ ValidationResult validateTemplateJson(const Json::Value &root,
                 std::string derr;
                 if (LooksLikeDateExpr(def) && !CheckDateExprSyntax(def, derr)) {
                     addError(r, path + ".default", "default: " + derr);
+                }
+            }
+            if (param.isMember("calc")) {
+                const Json::Value &calc = param["calc"];
+                if (!calc.isString() || calc.asString().empty()) {
+                    addError(r, path + ".calc", "calc не может быть пустым");
+                } else if (type != "date" && type != "datetime") {
+                    addError(r, path + ".calc", "calc допустим только для параметра date/datetime");
+                } else {
+                    std::string cerr;
+                    if (!CheckParamCalcSyntax(calc.asString(), cerr)) {
+                        addError(r, path + ".calc", "calc: " + cerr);
+                    }
                 }
             }
             ++index;

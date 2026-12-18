@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "id": "param-calc",
+  "title": "Расчет параметра перед запросом",
+  "description": "К выбранному времени параметра at перед подстановкой в SQL прибавляется 3 часа (calc: \"value + 3h\").",
+  "params": [
+    {
+      "name": "at",
+      "type": "datetime",
+      "label": "Время",
+      "required": true,
+      "default": "2026-12-10T07:30",
+      "calc": "value + 3h",
+      "source": {
+        "kind": "datetime"
+      }
+    }
+  ],
+  "connections": {
+    "main": {
+      "kind": "postgres",
+      "host": "${PGHOST}",
+      "port": "${PGPORT}",
+      "database": "${PGDATABASE}",
+      "user": "${REP_RO_DB_USER}",
+      "passwordEnv": "REP_RO_DB_PASSWORD",
+      "schema": "reports_examples",
+      "sslmode": "prefer",
+      "connectTimeout": 5,
+      "statementTimeoutMs": 5000
+    }
+  },
+  "datasets": {
+    "sent": {
+      "connection": "main",
+      "params": {
+        "at": "$at"
+      },
+      "sql": "SELECT :at::text AS sent"
+    }
+  },
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Выберите время: перед подстановкой в запрос к нему прибавляется 3 часа (calc: value + 3h). Колонка показывает, что ушло в запрос.",
+      "span": 12
+    },
+    {
+      "type": "table",
+      "title": "Подстановка параметра с расчетом",
+      "dataKey": "sent",
+      "span": 12,
+      "columns": [
+        {
+          "field": "sent",
+          "title": "Ушло в запрос",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}
